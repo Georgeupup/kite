@@ -1,0 +1,635 @@
+<title>Kite 界面原型</title>
+<!--
+  PROTOTYPE — 用完即弃。问题：Kite 手机端应该长什么样？
+  三种结构不同的方案，用底部切换条或 #a / #b / #c 切换；数据全是假的，按钮只改页面里的状态。
+  第 2 版：按 apple-design skill 的 liquid-glass.md 改成 Liquid Glass——玻璃只用在浮在内容上的控件
+  （悬浮按钮、胶囊标签栏、输入栏、弹出面板），列表和卡片保持不透明；内容从玻璃下面滚过，边缘淡出。
+  新增：额度（5 小时 / 本周）和每个会话的上下文用量。
+  A 信息式：会话列表 → 点进对话（iOS 导航栈）
+  B 收件箱：首页直接处理待批准/待回答，悬浮胶囊标签栏（待处理 / 会话 / 用量）
+  C 专注式：一屏只看一个会话，顶部胶囊切换会话，审批从底部浮起
+-->
+<style>
+/* 布局：手机宽度单屏 App（最宽 430px 居中），底部留原型切换栏。两层：内容层不透明，功能层是玻璃 */
+:root {
+  --bg: #F2F2F7;
+  --bg-edge: rgba(242,242,247,.92);
+  --surface: #FFFFFF;
+  --fill: rgba(120,120,128,.12);
+  --fill2: rgba(120,120,128,.2);
+  --label: #0B0B0D;
+  --label2: rgba(60,60,67,.62);
+  --label3: rgba(60,60,67,.32);
+  --sep: rgba(60,60,67,.16);
+  --accent: #007AFF;
+  --accent-soft: rgba(0,122,255,.12);
+  --orange: #FF9500;
+  --green: #34C759;
+  --red: #FF3B30;
+  --purple: #AF52DE;
+  --teal: #30B0C7;
+  --gray: #8E8E93;
+  --glass: rgba(255,255,255,.58);
+  --glass-thick: rgba(250,250,252,.82);
+  --glass-line: rgba(0,0,0,.07);
+  --glass-hi: rgba(255,255,255,.9);
+  --glass-shadow: rgba(0,0,0,.12);
+  --code: #F4F4F7;
+  --dim: rgba(0,0,0,.22);
+  --aura1: rgba(94,92,230,.16);
+  --aura2: rgba(48,176,199,.14);
+  --proto: #1C1C1E;
+  --proto-fg: #FFFFFF;
+  --font: -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", "Helvetica Neue", "Microsoft YaHei", sans-serif;
+  --mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+}
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) {
+  --bg: #000000; --bg-edge: rgba(0,0,0,.88); --surface: #1C1C1E; --fill: rgba(120,120,128,.24); --fill2: rgba(120,120,128,.36);
+  --label: #FFFFFF; --label2: rgba(235,235,245,.62); --label3: rgba(235,235,245,.3); --sep: rgba(84,84,88,.5);
+  --accent: #0A84FF; --accent-soft: rgba(10,132,255,.22); --orange: #FF9F0A; --green: #30D158; --red: #FF453A;
+  --purple: #BF5AF2; --teal: #40C8E0; --gray: #98989D;
+  --glass: rgba(44,44,48,.5); --glass-thick: rgba(30,30,32,.82); --glass-line: rgba(255,255,255,.1); --glass-hi: rgba(255,255,255,.16); --glass-shadow: rgba(0,0,0,.5);
+  --code: #161618; --dim: rgba(0,0,0,.45); --aura1: rgba(94,92,230,.28); --aura2: rgba(48,176,199,.18);
+  --proto: #F2F2F7; --proto-fg: #000000; color-scheme: dark;
+} }
+:root[data-theme="dark"] {
+  --bg: #000000; --bg-edge: rgba(0,0,0,.88); --surface: #1C1C1E; --fill: rgba(120,120,128,.24); --fill2: rgba(120,120,128,.36);
+  --label: #FFFFFF; --label2: rgba(235,235,245,.62); --label3: rgba(235,235,245,.3); --sep: rgba(84,84,88,.5);
+  --accent: #0A84FF; --accent-soft: rgba(10,132,255,.22); --orange: #FF9F0A; --green: #30D158; --red: #FF453A;
+  --purple: #BF5AF2; --teal: #40C8E0; --gray: #98989D;
+  --glass: rgba(44,44,48,.5); --glass-thick: rgba(30,30,32,.82); --glass-line: rgba(255,255,255,.1); --glass-hi: rgba(255,255,255,.16); --glass-shadow: rgba(0,0,0,.5);
+  --code: #161618; --dim: rgba(0,0,0,.45); --aura1: rgba(94,92,230,.28); --aura2: rgba(48,176,199,.18);
+  --proto: #F2F2F7; --proto-fg: #000000; color-scheme: dark;
+}
+
+html, body { height: 100%; }
+body { background: var(--bg); color: var(--label); font-family: var(--font); font-size: 17px; line-height: 1.35;
+  -webkit-font-smoothing: antialiased; overflow: hidden; display: flex; flex-direction: column; }
+button { font: inherit; color: inherit; background: none; border: 0; padding: 0; cursor: pointer; -webkit-tap-highlight-color: transparent; }
+button:focus-visible, input:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+input { font: inherit; color: inherit; }
+code, .mono { font-family: var(--mono); font-size: .86em; }
+.ic { width: 1em; height: 1em; display: inline-block; vertical-align: -.125em; flex: none; }
+.num { font-variant-numeric: tabular-nums; }
+
+#app { position: relative; flex: 1; min-height: 0; width: 100%; max-width: 430px; margin: 0 auto; overflow: hidden; background: var(--bg); }
+@media (min-width: 600px) { #app { border-left: 1px solid var(--sep); border-right: 1px solid var(--sep); } }
+.screen { position: absolute; inset: 0; background: var(--bg); overflow: hidden; }
+.scroll { position: absolute; inset: 0; overflow-y: auto; -webkit-overflow-scrolling: touch; overscroll-behavior: contain; }
+.push-in { animation: pushIn .34s cubic-bezier(.2,.8,.2,1); }
+@keyframes pushIn { from { transform: translateX(26%); opacity: .4 } to { transform: none; opacity: 1 } }
+
+/* ---------- 功能层：玻璃 ---------- */
+.glass { background: var(--glass); -webkit-backdrop-filter: blur(24px) saturate(1.5); backdrop-filter: blur(24px) saturate(1.5);
+  border: 1px solid var(--glass-line); box-shadow: inset 0 1px 0 var(--glass-hi), 0 8px 24px var(--glass-shadow); }
+.glass.thick { background: var(--glass-thick); }
+@media (prefers-contrast: more), (prefers-reduced-transparency: reduce) {
+  .glass, .glass.thick { background: var(--surface); -webkit-backdrop-filter: none; backdrop-filter: none; border-color: var(--label3); }
+}
+.gbtn { width: 44px; height: 44px; border-radius: 22px; display: grid; place-items: center; font-size: 20px; color: var(--label); flex: none; }
+.gbtn:active, .gcap button:active { transform: scale(.94); }
+.gcap { display: flex; align-items: center; border-radius: 22px; height: 44px; padding: 0 2px; }
+.gcap button { width: 42px; height: 42px; display: grid; place-items: center; font-size: 20px; border-radius: 21px; }
+.float-top { position: absolute; top: 8px; left: 12px; right: 12px; display: flex; align-items: center; justify-content: space-between; gap: 8px; z-index: 5; pointer-events: none; }
+.float-top > * { pointer-events: auto; }
+.float-bottom { position: absolute; left: 10px; right: 10px; bottom: 10px; z-index: 5; display: flex; flex-direction: column; gap: 8px; }
+/* 滚动边缘效果：内容滚到玻璃控件下面时淡出 */
+.edge { position: absolute; left: 0; right: 0; height: 76px; z-index: 4; pointer-events: none; -webkit-backdrop-filter: blur(3px); backdrop-filter: blur(3px); }
+.edge.top { top: 0; background: linear-gradient(var(--bg-edge), transparent); -webkit-mask-image: linear-gradient(#000 45%, transparent); mask-image: linear-gradient(#000 45%, transparent); }
+.edge.bottom { bottom: 0; height: 96px; background: linear-gradient(transparent, var(--bg-edge)); -webkit-mask-image: linear-gradient(transparent, #000 55%); mask-image: linear-gradient(transparent, #000 55%); }
+.title-pill { height: 44px; border-radius: 22px; padding: 0 16px; display: flex; flex-direction: column; justify-content: center; align-items: center; min-width: 0; }
+.title-pill b { font-size: 15px; font-weight: 600; line-height: 1.15; }
+.title-pill span { font-size: 11.5px; color: var(--label2); display: flex; align-items: center; gap: 4px; }
+
+/* 输入栏（悬浮） */
+.comp { display: flex; align-items: flex-end; gap: 8px; }
+.comp .field { flex: 1; min-width: 0; display: flex; align-items: center; gap: 4px; min-height: 48px; border-radius: 24px; padding: 0 5px 0 16px; }
+.comp input { flex: 1; min-width: 0; border: 0; outline: 0; background: transparent; font-size: 16px; padding: 10px 0; }
+.comp .gbtn { width: 48px; height: 48px; border-radius: 24px; font-size: 22px; }
+.send { width: 36px; height: 36px; border-radius: 50%; background: var(--accent); color: #fff; display: grid; place-items: center; font-size: 17px; flex: none; }
+
+/* 底部弹出面板（玻璃，四周留缝，iOS 26 式） */
+.dim { position: absolute; inset: 0; background: var(--dim); z-index: 30; animation: fade .25s ease; }
+@keyframes fade { from { opacity: 0 } }
+.sheet { position: absolute; left: 8px; right: 8px; bottom: 8px; z-index: 31; border-radius: 32px; display: flex; flex-direction: column; overflow: hidden; max-height: calc(100% - 56px); animation: up .36s cubic-bezier(.2,.85,.25,1); }
+.sheet.tall { top: 48px; }
+@keyframes up { from { transform: translateY(105%) } }
+.grab { width: 36px; height: 5px; border-radius: 3px; background: var(--label3); margin: 7px auto 0; flex: none; }
+.sheet-h { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 6px 12px 6px 20px; flex: none; }
+.sheet-h h2 { margin: 0; font-size: 20px; font-weight: 700; letter-spacing: -.01em; }
+.sheet-h .sub { font-size: 13px; color: var(--label2); font-weight: 400; display: block; margin-top: 1px; }
+.xbtn { width: 32px; height: 32px; border-radius: 16px; background: var(--fill); color: var(--label2); display: grid; place-items: center; font-size: 14px; flex: none; }
+.sheet-body { overflow-y: auto; padding: 4px 20px 20px; display: flex; flex-direction: column; gap: 18px; }
+.sheet-convo { position: relative; flex: 1; min-height: 0; }
+
+/* 额度 / 上下文 */
+.meter { display: flex; flex-direction: column; gap: 7px; }
+.meter-l1 { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; }
+.meter-l1 b { font-size: 16px; font-weight: 600; }
+.meter-l1 .num { font-size: 16px; font-weight: 600; }
+.bar { height: 8px; border-radius: 4px; background: var(--fill2); overflow: hidden; display: flex; }
+.bar i { display: block; height: 100%; }
+.meter small { font-size: 13px; color: var(--label2); }
+.big { display: flex; align-items: baseline; gap: 6px; }
+.big b { font-size: 40px; font-weight: 700; letter-spacing: -.02em; }
+.big span { font-size: 16px; color: var(--label2); }
+.stack { height: 14px; border-radius: 7px; background: var(--fill2); overflow: hidden; display: flex; gap: 2px; }
+.stack i { display: block; height: 100%; }
+.legend { display: flex; flex-direction: column; }
+.legend div { display: flex; align-items: center; gap: 10px; padding: 9px 0; font-size: 15px; border-bottom: .5px solid var(--sep); }
+.legend div:last-child { border-bottom: 0; }
+.legend i { width: 10px; height: 10px; border-radius: 3px; flex: none; }
+.legend span { margin-left: auto; color: var(--label2); }
+.sheet-btns { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.note { font-size: 12.5px; color: var(--label3); line-height: 1.45; }
+.ring { display: block; }
+.ring-wrap { position: relative; display: grid; place-items: center; }
+.ring-wrap em { position: absolute; font-style: normal; font-size: 10px; font-weight: 700; font-variant-numeric: tabular-nums; }
+
+/* ---------- 内容层：对话 ---------- */
+.msgs { display: flex; flex-direction: column; gap: 10px; padding: 70px 16px 92px; }
+.m-user { align-self: flex-end; max-width: 82%; background: var(--accent); color: #fff; padding: 9px 14px; border-radius: 20px; border-bottom-right-radius: 6px; }
+.m-ai { max-width: 94%; font-size: 16px; line-height: 1.5; }
+.m-ai code, .m-user code { background: var(--fill); padding: 1px 5px; border-radius: 5px; }
+.m-tool { display: flex; align-items: center; gap: 8px; font-size: 14px; color: var(--label2); padding: 2px 0; }
+.m-tool .ic { color: var(--label3); font-size: 15px; }
+.m-tool b { font-weight: 500; color: var(--label); }
+.m-tool .d { margin-left: auto; font-variant-numeric: tabular-nums; font-size: 13px; color: var(--label3); white-space: nowrap; }
+.diff { margin: 2px 0 4px 23px; background: var(--code); border-radius: 12px; padding: 8px 10px; font-family: var(--mono); font-size: 12.5px; line-height: 1.55; overflow-x: auto; white-space: pre; }
+.diff .p { color: var(--green); } .diff .n { color: var(--red); }
+.m-now { display: flex; align-items: center; gap: 8px; font-size: 14px; color: var(--accent); }
+.spin { width: 14px; height: 14px; border-radius: 50%; border: 2px solid var(--accent-soft); border-top-color: var(--accent); animation: spin .8s linear infinite; flex: none; }
+@keyframes spin { to { transform: rotate(360deg) } }
+.dot { width: 8px; height: 8px; border-radius: 50%; flex: none; background: var(--label3); }
+.dot.waiting { background: var(--orange); }
+.dot.running { background: var(--accent); animation: pulse 1.4s ease-in-out infinite; }
+.dot.online { background: var(--green); }
+@keyframes pulse { 50% { opacity: .35 } }
+.mono-ic { width: 40px; height: 40px; border-radius: 11px; display: grid; place-items: center; font-weight: 600; font-size: 17px; color: #fff; flex: none; }
+
+/* 内容层卡片（不透明，不用玻璃） */
+.card { background: var(--surface); border-radius: 22px; padding: 16px; display: flex; flex-direction: column; gap: 12px; }
+.card-k { display: flex; align-items: center; gap: 6px; font-size: 13px; font-weight: 600; color: var(--orange); }
+.cmd { background: var(--code); border-radius: 12px; padding: 10px 12px; font-family: var(--mono); font-size: 14px; overflow-x: auto; white-space: pre; }
+.why { font-size: 14px; color: var(--label2); }
+.btns { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.btn { height: 46px; border-radius: 23px; font-weight: 600; font-size: 16px; display: grid; place-items: center; }
+.btn.pri { background: var(--accent); color: #fff; }
+.btn.sec { background: var(--fill); color: var(--label); }
+.btn.link { height: 34px; font-weight: 400; font-size: 15px; color: var(--accent); }
+.opts { display: flex; flex-direction: column; gap: 8px; }
+.opt { text-align: left; background: var(--fill); border-radius: 18px; padding: 11px 16px; display: flex; flex-direction: column; gap: 2px; }
+.opt b { font-weight: 600; font-size: 16px; }
+.opt span { font-size: 13px; color: var(--label2); }
+.opt:active, .btn:active { opacity: .6; }
+.q { font-size: 17px; font-weight: 600; line-height: 1.35; }
+
+.toast { position: absolute; left: 50%; top: 60px; transform: translateX(-50%); font-size: 14px; padding: 10px 18px; border-radius: 999px; z-index: 60; white-space: nowrap; animation: toast 2.4s ease forwards; }
+@keyframes toast { 0% { opacity: 0; transform: translate(-50%, -8px) } 10%, 85% { opacity: 1; transform: translate(-50%, 0) } 100% { opacity: 0 } }
+
+/* 首页的一点颜色放在内容层，让玻璃有东西可以透 */
+.aura { position: absolute; z-index: -1; left: 0; right: 0; top: 0; height: 260px; pointer-events: none;
+  background: radial-gradient(60% 80% at 15% 0%, var(--aura1), transparent 70%), radial-gradient(50% 70% at 95% 10%, var(--aura2), transparent 70%); }
+.home { position: relative; isolation: isolate; padding: 64px 0 120px; }
+.h-title { position: relative; padding: 0 20px; font-size: 34px; font-weight: 700; letter-spacing: -.02em; }
+.h-sub { position: relative; display: flex; align-items: center; gap: 6px; padding: 2px 20px 12px; font-size: 15px; color: var(--label2); }
+.search { position: relative; margin: 0 16px 4px; display: flex; align-items: center; gap: 6px; background: var(--fill); border-radius: 12px; padding: 9px 12px; color: var(--label2); font-size: 16px; }
+.sec-h { padding: 18px 32px 6px; font-size: 13px; color: var(--label2); display: flex; justify-content: space-between; }
+.group { margin: 0 16px; background: var(--surface); border-radius: 22px; overflow: hidden; }
+.row { width: 100%; display: flex; gap: 12px; padding: 11px 16px; text-align: left; align-items: center; position: relative; }
+.row + .row::before { content: ""; position: absolute; top: 0; left: 68px; right: 0; border-top: .5px solid var(--sep); }
+.row:active { background: var(--fill); }
+.row-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.row-l1 { display: flex; align-items: baseline; gap: 8px; }
+.row-l1 b { font-weight: 600; flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.row-time { font-size: 14px; color: var(--label2); white-space: nowrap; }
+.row-l2 { font-size: 15px; color: var(--label2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; display: flex; align-items: center; gap: 6px; }
+.row-l2.waiting { color: var(--orange); }
+.row-l2 span { overflow: hidden; text-overflow: ellipsis; }
+
+/* ---------- B ---------- */
+.b-cards { display: flex; flex-direction: column; gap: 14px; padding: 0 16px; position: relative; }
+.b-card-h { display: flex; align-items: center; gap: 10px; }
+.b-card-h .mono-ic { width: 30px; height: 30px; border-radius: 9px; font-size: 14px; }
+.b-card-h b { font-size: 15px; font-weight: 600; }
+.b-card-h span { font-size: 13px; color: var(--label2); margin-left: auto; }
+.b-ctx { font-size: 15px; color: var(--label2); line-height: 1.45; }
+.b-open { display: flex; align-items: center; justify-content: space-between; color: var(--accent); font-size: 15px; padding-top: 10px; border-top: .5px solid var(--sep); }
+.b-quota { position: relative; margin: 0 16px 14px; display: flex; align-items: center; gap: 12px; background: var(--surface); border-radius: 18px; padding: 10px 14px; width: calc(100% - 32px); text-align: left; }
+.b-quota div { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
+.b-quota b { font-size: 15px; font-weight: 600; }
+.b-quota span { font-size: 13px; color: var(--label2); }
+.b-run { display: flex; flex-direction: column; align-items: stretch; gap: 7px; padding: 12px 16px; }
+.b-run-l1 { display: flex; align-items: center; gap: 8px; }
+.b-run-l1 b { font-weight: 600; font-size: 16px; flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.b-run-l1 span { font-size: 13px; color: var(--label2); }
+.b-run-now { font-size: 14px; color: var(--label2); display: flex; align-items: center; gap: 6px; }
+.b-empty { margin: 0 16px; background: var(--surface); border-radius: 22px; padding: 28px 16px; text-align: center; display: flex; flex-direction: column; gap: 6px; align-items: center; color: var(--label2); position: relative; }
+.b-empty .ic { font-size: 40px; color: var(--green); }
+.b-empty b { color: var(--label); font-size: 17px; }
+.tabbar { align-self: center; display: flex; gap: 2px; padding: 4px; border-radius: 32px; }
+.tab { width: 92px; height: 54px; border-radius: 27px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 1px; font-size: 10.5px; font-weight: 600; color: var(--label); position: relative; }
+.tab .ic { font-size: 23px; }
+.tab.on { background: var(--fill); color: var(--accent); }
+.badge { position: absolute; top: 4px; left: calc(50% + 6px); min-width: 18px; height: 18px; padding: 0 5px; border-radius: 9px; background: var(--red); color: #fff; font-size: 12px; font-weight: 600; display: grid; place-items: center; }
+.ctx-row { display: flex; flex-direction: column; gap: 6px; padding: 12px 16px; width: 100%; text-align: left; position: relative; }
+.ctx-row + .ctx-row::before { content: ""; position: absolute; top: 0; left: 16px; right: 0; border-top: .5px solid var(--sep); }
+.ctx-row .meter-l1 b { font-size: 15px; }
+.ctx-row .meter-l1 span { font-size: 14px; color: var(--label2); }
+.inset { padding: 14px 16px; display: flex; flex-direction: column; gap: 16px; }
+
+/* ---------- C ---------- */
+.c-chips { flex: 1; min-width: 0; height: 48px; border-radius: 24px; display: flex; align-items: center; gap: 4px; padding: 0 4px; overflow-x: auto; scrollbar-width: none; }
+.c-chips::-webkit-scrollbar { display: none; }
+.chip { display: flex; align-items: center; gap: 7px; height: 40px; padding: 0 14px; border-radius: 20px; font-size: 15px; font-weight: 600; white-space: nowrap; flex: none; }
+.chip.on { background: var(--label); color: var(--bg); }
+.chip.add { width: 40px; padding: 0; justify-content: center; color: var(--accent); font-size: 18px; }
+.c-top .gbtn { width: 48px; height: 48px; border-radius: 24px; }
+.tl { position: relative; padding: 76px 16px 0 44px; display: flex; flex-direction: column; gap: 14px; }
+.c-title { display: flex; flex-direction: column; gap: 6px; margin-left: -28px; padding-bottom: 6px; }
+.c-title b { font-size: 24px; font-weight: 700; letter-spacing: -.015em; line-height: 1.2; }
+.c-title .mono { font-size: 12.5px; color: var(--label2); }
+.c-ctx { align-self: flex-start; display: flex; align-items: center; gap: 8px; background: var(--fill); border-radius: 14px; padding: 5px 10px 5px 6px; font-size: 13px; color: var(--label2); }
+.tl-line { position: relative; display: flex; flex-direction: column; gap: 14px; }
+.tl-line::before { content: ""; position: absolute; left: -19px; top: 8px; bottom: 6px; width: 1.5px; background: var(--sep); }
+.tl-i { position: relative; }
+.tl-i::before { content: ""; position: absolute; left: -23px; top: 6px; width: 9px; height: 9px; border-radius: 50%; background: var(--bg); border: 1.5px solid var(--label3); }
+.tl-i.you::before { background: var(--label); border-color: var(--label); }
+.tl-i.now::before { background: var(--accent); border-color: var(--accent); animation: pulse 1.4s ease-in-out infinite; }
+.tl-i.ask::before { background: var(--orange); border-color: var(--orange); }
+.tl-who { font-size: 12px; color: var(--label2); margin-bottom: 2px; }
+.tl-you { font-size: 17px; font-weight: 600; line-height: 1.4; }
+.tl-ai { font-size: 16px; line-height: 1.55; }
+.tl-ai code { background: var(--fill); padding: 1px 5px; border-radius: 5px; }
+.tl-tool { font-family: var(--mono); font-size: 13px; color: var(--label2); display: flex; gap: 8px; }
+.tl-tool .d { margin-left: auto; color: var(--label3); white-space: nowrap; }
+.tl-now { font-size: 14px; color: var(--accent); }
+.c-ask { border-radius: 30px; padding: 16px; display: flex; flex-direction: column; gap: 12px; animation: up .36s cubic-bezier(.2,.85,.25,1); }
+.c-ask .btn { height: 50px; border-radius: 25px; }
+.c-ask .opt { background: var(--fill); }
+
+/* ---------- 原型切换栏（不属于设计） ---------- */
+#proto { flex: none; display: flex; justify-content: center; padding: 8px 16px; background: var(--bg); border-top: 1px dashed var(--label3); }
+.pbar { display: flex; align-items: center; gap: 4px; background: var(--proto); color: var(--proto-fg); border-radius: 999px; padding: 4px; font-size: 14px; }
+.pbar button { width: 34px; height: 34px; border-radius: 50%; display: grid; place-items: center; font-size: 18px; }
+.pbar span { padding: 0 10px; font-weight: 600; white-space: nowrap; }
+.pbar small { font-weight: 400; opacity: .7; margin-left: 4px; }
+
+@media (prefers-reduced-motion: reduce) { *, *::before { animation: none !important; transition: none !important; } }
+</style>
+
+<div id="app"></div>
+<div id="proto"></div>
+
+<script>
+const ICON = {
+  back: '<path d="M15 5l-7 7 7 7" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>',
+  chev: '<path d="M9 5l7 7-7 7" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>',
+  x: '<path d="M6.5 6.5l11 11M17.5 6.5l-11 11" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"/>',
+  compose: '<path d="M12 4H6a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-6" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/><path d="M17.5 3.5l3 3L12 15l-4 1 1-4z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/>',
+  plus: '<path d="M12 5v14M5 12h14" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/>',
+  up: '<path d="M12 19V6M6 11.5L12 5.5l6 6" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>',
+  read: '<path d="M7 3h7l5 5v13H7z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/><path d="M14 3v5h5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/>',
+  edit: '<path d="M16.5 4.5l3 3L9 18l-4 1 1-4z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/>',
+  bash: '<rect x="3" y="4.5" width="18" height="15" rx="3" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M7 10l3 2.5L7 15M12.5 15H17" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>',
+  search: '<circle cx="11" cy="11" r="6.5" fill="none" stroke="currentColor" stroke-width="2"/><path d="M16 16l4.5 4.5" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>',
+  tray: '<path d="M4 13l2.5-8h11L20 13v6H4z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/><path d="M4 13h5a3 3 0 0 0 6 0h5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/>',
+  bubble: '<path d="M4 6.5A2.5 2.5 0 0 1 6.5 4h11A2.5 2.5 0 0 1 20 6.5v8a2.5 2.5 0 0 1-2.5 2.5H10l-4.5 3.5V17A2.5 2.5 0 0 1 4 14.5z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/>',
+  gauge: '<path d="M4.5 16a8 8 0 1 1 15 0" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"/><path d="M12 15l3.5-5" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><circle cx="12" cy="15.2" r="1.6" fill="currentColor"/>',
+  laptop: '<rect x="5" y="5" width="14" height="10" rx="1.8" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M2.5 18.5h19" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>',
+  check: '<circle cx="12" cy="12" r="9.5" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M7.5 12.5l3 3 6-6.5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>',
+  hand: '<path d="M12 3v9M8.5 5v8M15.5 5v8M5 9v6a6 6 0 0 0 6 6h1a6 6 0 0 0 6-6V8" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>',
+};
+const ic = n => `<svg class="ic" viewBox="0 0 24 24" aria-hidden="true">${ICON[n]}</svg>`;
+const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+const md = s => esc(s).replace(/`([^`]+)`/g, '<code>$1</code>');
+const HUE = { kite: '#5E5CE6', 'api-server': '#FF9F0A', blog: '#30B0C7', thesis: '#34C759', dotfiles: '#8E8E93' };
+
+// ---------- 示例数据（假的） ----------
+const BASE = { sys: 3.1, tools: 11.8, mcp: 6.2, mem: 2.4 };   // 单位 k token
+const WINDOW = 200, BUFFER = 45;                               // 上下文窗口、自动压缩预留
+const S = {
+  quota: [
+    { l: '当前 5 小时', p: 42, reset: '2 小时 13 分后重置' },
+    { l: '本周 · 所有模型', p: 61, reset: '周四 08:00 重置' },
+    { l: '本周 · Opus', p: 35, reset: '周四 08:00 重置' },
+  ],
+  sessions: [
+  { id: 'kite', project: 'kite', dir: '/workspace/kite', title: '写 relay 的 WebSocket 转发', state: 'waiting', time: '刚刚', model: 'Opus 5.5', ctx: 64,
+    msgs: [
+      { r: 'user', t: '把 relay 的 WebSocket 转发写好，agent 断线后要能自动重连' },
+      { r: 'ai', t: '好，我先看看 relay 现在的结构。' },
+      { r: 'tool', k: 'read', t: '读取 relay/src/main.rs', d: '86 行' },
+      { r: 'tool', k: 'edit', t: '编辑 relay/src/ws.rs', d: '+42 −3', diff: [['+', 'async fn forward(agent: AgentConn, phone: WebSocket) {'], ['+', '    let (mut a_tx, mut a_rx) = agent.split();'], ['-', '    // TODO: forward'], ['+', '    tokio::select! { … }']] },
+      { r: 'ai', t: '转发逻辑写好了。还需要一个 WebSocket 库，我想运行下面这条命令把它加进依赖。' },
+    ],
+    pending: { kind: 'bash', cmd: 'cargo add tokio-tungstenite@0.24', why: '给 relay 添加 WebSocket 依赖' } },
+  { id: 'api', project: 'api-server', dir: '/workspace/api-server', title: '登录过期后自动刷新令牌', state: 'waiting', time: '3 分钟前', model: 'Sonnet 5.5', ctx: 7.5,
+    msgs: [
+      { r: 'user', t: '用户反馈半小时就被踢下线，帮我改成自动刷新令牌' },
+      { r: 'tool', k: 'search', t: '搜索 "expires_in"', d: '4 处' },
+      { r: 'ai', t: '找到原因了：访问令牌 30 分钟过期，前端没有刷新逻辑。动手之前想确认一件事。' },
+    ],
+    pending: { kind: 'question', q: '刷新令牌存在哪里？', opts: [
+      { l: 'HttpOnly Cookie', d: '推荐：页面脚本读不到，更安全' },
+      { l: 'localStorage', d: '实现简单，但页面被注入脚本时会泄露' },
+      { l: '只放内存', d: '刷新页面就要重新登录' } ] } },
+  { id: 'blog', project: 'blog', dir: '/workspace/blog', title: '首页跟随系统切换暗色', state: 'running', time: '6 分钟', model: 'Opus 5.5', ctx: 118.5, now: '正在编辑 src/styles/theme.css',
+    msgs: [
+      { r: 'user', t: '首页跟随系统切换暗色主题，配色克制一点' },
+      { r: 'tool', k: 'read', t: '读取 src/styles/theme.css', d: '212 行' },
+      { r: 'tool', k: 'edit', t: '编辑 src/styles/theme.css', d: '+38 −12' },
+      { r: 'tool', k: 'bash', t: '运行 npm run build', d: '通过 · 4.2 秒' },
+    ] },
+  { id: 'thesis', project: 'thesis', dir: '/workspace/thesis', title: '第三章图表重新排版', state: 'done', time: '12 分钟前', model: 'Opus 5.5', ctx: 144.5,
+    msgs: [
+      { r: 'user', t: '第三章的图太挤了，重新排一下，编译通过就行' },
+      { r: 'tool', k: 'edit', t: '编辑 chapters/ch3.tex', d: '+27 −31' },
+      { r: 'tool', k: 'bash', t: '运行 latexmk -xelatex main.tex', d: '通过 · 23 页' },
+      { r: 'ai', t: '排好了：6 张图改成两两并排，图注统一放在下方。编译通过，PDF 一共 23 页。' },
+    ] },
+  { id: 'dot', project: 'dotfiles', dir: '/workspace/dotfiles', title: '整理 zsh 配置', state: 'done', time: '2 小时前', model: 'Haiku 5.5', ctx: 4,
+    msgs: [
+      { r: 'user', t: 'zsh 启动太慢了，看看能删掉什么' },
+      { r: 'ai', t: '删掉了 4 个没在用的插件，启动时间从 1.8 秒降到 0.3 秒。' },
+    ] },
+] };
+const UI = { a: { open: null }, b: { tab: 'inbox', convo: null }, c: { cur: 'kite' }, sheet: null, draft: '' };
+const byId = id => S.sessions.find(s => s.id === id);
+const GROUPS = [['waiting', '等你处理'], ['running', '正在干活'], ['done', '刚结束']];
+const STATE_TXT = { waiting: '等你处理', running: '正在干活', done: '已结束' };
+const lastAi = s => [...s.msgs].reverse().find(m => m.r === 'ai');
+function preview(s) {
+  if (s.state === 'waiting' && s.pending) return s.pending.kind === 'bash' ? '想运行 ' + s.pending.cmd : '问你：' + s.pending.q;
+  if (s.state === 'running') return s.now || '正在干活…';
+  const a = lastAi(s); return a ? a.t : '';
+}
+const monogram = (s, size) => `<div class="mono-ic" style="background:${HUE[s.project] || '#8E8E93'}${size ? `;width:${size}px;height:${size}px` : ''}">${esc(s.project[0].toUpperCase())}</div>`;
+const ctxUsed = s => BASE.sys + BASE.tools + BASE.mcp + BASE.mem + s.ctx;
+const ctxPct = s => Math.round(ctxUsed(s) / WINDOW * 100);
+const k = n => (Math.round(n * 10) / 10).toFixed(1).replace(/\.0$/, '') + 'k';
+const levelColor = p => p >= 90 ? 'var(--red)' : p >= 75 ? 'var(--orange)' : 'var(--label)';
+const quotaMain = () => S.quota[0];
+
+// 圆环：用于额度和上下文
+function ring(p, size = 22, stroke = 3, label = false) {
+  const r = (size - stroke) / 2, c = 2 * Math.PI * r, col = levelColor(p);
+  return `<span class="ring-wrap"><svg class="ring" width="${size}" height="${size}" viewBox="0 0 ${size} ${size}" aria-hidden="true">
+    <circle cx="${size / 2}" cy="${size / 2}" r="${r}" fill="none" stroke="var(--fill2)" stroke-width="${stroke}"/>
+    <circle cx="${size / 2}" cy="${size / 2}" r="${r}" fill="none" stroke="${col}" stroke-width="${stroke}" stroke-linecap="round"
+      stroke-dasharray="${c * p / 100} ${c}" transform="rotate(-90 ${size / 2} ${size / 2})"/></svg>${label ? `<em>${p}</em>` : ''}</span>`;
+}
+
+// ---------- 模拟 Claude 的反应 ----------
+function later(fn, ms) { setTimeout(() => { fn(); render(); }, ms); }
+function act(id, what, arg) {
+  const s = byId(id); if (!s) return;
+  const p = s.pending; s.pending = null;
+  if (what === 'allow' || what === 'always') {
+    s.msgs.push({ r: 'tool', k: 'bash', t: '运行 ' + p.cmd, d: '完成' });
+    s.state = 'running'; s.now = '正在继续…'; s.time = '刚刚'; s.ctx += 2.1;
+    if (what === 'always') toast('本会话里同类命令不再询问');
+    later(() => { s.msgs.push({ r: 'ai', t: '依赖加好了，`cargo build` 通过。relay 每 10 秒发一次心跳，agent 35 秒收不到就自动重连。' }); s.state = 'done'; s.ctx += 3.4; S.quota[0].p = Math.min(100, S.quota[0].p + 1); }, 2200);
+  } else if (what === 'deny') {
+    s.msgs.push({ r: 'ai', t: '好，不运行这条命令。要换一种做法的话告诉我。' }); s.state = 'done'; s.time = '刚刚';
+  } else if (what === 'pick') {
+    s.msgs.push({ r: 'user', t: p.opts[arg].l });
+    s.state = 'running'; s.now = '正在编辑 src/auth/refresh.ts'; s.time = '刚刚';
+    later(() => { s.msgs.push({ r: 'tool', k: 'edit', t: '编辑 src/auth/refresh.ts', d: '+64 −0' }); s.msgs.push({ r: 'ai', t: '改好了：刷新令牌放在 ' + p.opts[arg].l + '，访问令牌过期前 1 分钟自动续期。' }); s.state = 'done'; s.ctx += 9.6; S.quota[0].p = Math.min(100, S.quota[0].p + 1); }, 2400);
+  }
+  render();
+}
+function send(id) {
+  const t = UI.draft.trim(); if (!t) return;
+  const s = byId(id); UI.draft = '';
+  s.msgs.push({ r: 'user', t }); s.state = 'running'; s.now = '正在思考…'; s.time = '刚刚'; s.pending = null;
+  later(() => { s.msgs.push({ r: 'ai', t: '（原型）收到。真实版本里这里会是 Claude 的回复。' }); s.state = 'done'; s.ctx += 1.2; }, 1600);
+  render();
+}
+function toast(t) {
+  document.querySelectorAll('.toast').forEach(n => n.remove());
+  const n = document.createElement('div'); n.className = 'toast glass thick'; n.textContent = t;
+  document.getElementById('app').appendChild(n); setTimeout(() => n.remove(), 2500);
+}
+
+// ---------- 共用片段 ----------
+function msgHTML(m) {
+  if (m.r === 'user') return `<div class="m-user">${md(m.t)}</div>`;
+  if (m.r === 'ai') return `<div class="m-ai">${md(m.t)}</div>`;
+  let h = `<div class="m-tool">${ic(m.k)}<b>${esc(m.t)}</b><span class="d">${esc(m.d || '')}</span></div>`;
+  if (m.diff) h += `<div class="diff">${m.diff.map(([k, l]) => `<span class="${k === '+' ? 'p' : 'n'}">${k} ${esc(l)}</span>`).join('\n')}</div>`;
+  return h;
+}
+function askBody(s) {
+  const p = s.pending;
+  if (p.kind === 'bash') return `<div class="card-k">${ic('hand')} 想运行一条命令</div>
+      <div class="cmd">${esc(p.cmd)}</div><div class="why">${esc(p.why)}</div>
+      <div class="btns"><button class="btn sec" data-act="deny" data-id="${s.id}">拒绝</button><button class="btn pri" data-act="allow" data-id="${s.id}">允许</button></div>
+      <button class="btn link" data-act="always" data-id="${s.id}">允许，本会话不再询问</button>`;
+  return `<div class="card-k">${ic('bubble')} 在问你</div><div class="q">${esc(p.q)}</div>
+      <div class="opts">${p.opts.map((o, i) => `<button class="opt" data-act="pick" data-id="${s.id}" data-arg="${i}"><b>${esc(o.l)}</b><span>${esc(o.d)}</span></button>`).join('')}</div>`;
+}
+const askCard = (s, head = '', foot = '') => s.pending ? `<div class="card">${head}${askBody(s)}${foot}</div>` : '';
+function composer(id, ph = '回复 Claude…') {
+  return `<div class="comp"><button class="gbtn glass" data-act="photo" aria-label="添加图片">${ic('plus')}</button>
+    <div class="field glass"><input id="draft-${id}" data-draft placeholder="${ph}" enterkeyhint="send" autocomplete="off"><button class="send" data-act="send" data-id="${id}" aria-label="发送">${ic('up')}</button></div></div>`;
+}
+const nowLine = s => s.state === 'running' ? `<div class="m-now"><div class="spin"></div>${esc(s.now || '正在干活…')}</div>` : '';
+const ctxBtn = s => `<button class="gbtn glass" data-act="sheet-ctx" data-id="${s.id}" aria-label="上下文用量 ${ctxPct(s)}%">${ring(ctxPct(s), 30, 3, true)}</button>`;
+const edges = () => `<div class="edge top"></div><div class="edge bottom"></div>`;
+
+// 额度面板、上下文面板（三个方案共用）
+function quotaPanel() {
+  return S.quota.map(q => `<div class="meter"><div class="meter-l1"><b>${q.l}</b><span class="num" style="color:${levelColor(q.p)}">${q.p}%</span></div>
+    <div class="bar"><i style="width:${q.p}%;background:${levelColor(q.p)}"></i></div><small>${q.reset}</small></div>`).join('');
+}
+function ctxPanel(s) {
+  const used = ctxUsed(s), pct = ctxPct(s);
+  const parts = [['系统提示', BASE.sys, 'var(--gray)'], ['工具定义', BASE.tools, 'var(--purple)'], ['MCP 工具', BASE.mcp, 'var(--teal)'], ['记忆文件 CLAUDE.md', BASE.mem, 'var(--green)'], ['对话消息', s.ctx, 'var(--accent)']];
+  const free = Math.max(0, WINDOW - used - BUFFER);
+  return `<div class="big"><b class="num">${k(used)}</b><span class="num">/ ${WINDOW}k · ${pct}%</span></div>
+    <div class="stack">${parts.map(([, v, c]) => `<i style="width:${v / WINDOW * 100}%;background:${c}"></i>`).join('')}<i style="width:${BUFFER / WINDOW * 100}%;margin-left:auto;background:repeating-linear-gradient(135deg,var(--fill2) 0 3px,transparent 3px 6px)"></i></div>
+    <div class="legend">${parts.map(([l, v, c]) => `<div><i style="background:${c}"></i>${l}<span class="num">${k(v)}</span></div>`).join('')}
+      <div><i style="background:var(--fill2)"></i>剩余可用<span class="num">${k(free)}</span></div>
+      <div><i style="background:repeating-linear-gradient(135deg,var(--label3) 0 2px,transparent 2px 4px)"></i>自动压缩预留<span class="num">${k(BUFFER)}</span></div></div>
+    ${pct >= 75 ? `<div class="why" style="color:var(--orange)">快满了。再用掉 ${k(free)} 就会自动压缩，也可以现在手动压缩。</div>` : ''}
+    <div class="sheet-btns"><button class="btn sec" data-act="clear" data-id="${s.id}">新开对话</button><button class="btn pri" data-act="compact" data-id="${s.id}">压缩上下文</button></div>`;
+}
+function sheetHTML() {
+  if (!UI.sheet) return '';
+  let h2, sub, body;
+  if (UI.sheet.kind === 'quota') {
+    h2 = '用量额度'; sub = 'Claude 订阅 · 和命令行里 /usage 一致';
+    body = quotaPanel() + `<div class="note">示例数据。额度按你登录 Claude Code 的账号计算，所有电脑、所有会话共用。</div>`;
+  } else {
+    const s = byId(UI.sheet.id); h2 = '上下文'; sub = `${esc(s.project)} · ${esc(s.model)} · 和 /context 一致`; body = ctxPanel(s);
+  }
+  return `<div class="dim" data-act="sheet-close"></div><div class="sheet glass thick" role="dialog" aria-label="${h2}"><div class="grab"></div>
+    <div class="sheet-h"><h2>${h2}<span class="sub">${sub}</span></h2><button class="xbtn" data-act="sheet-close" aria-label="关闭">${ic('x')}</button></div>
+    <div class="sheet-body">${body}</div></div>`;
+}
+
+// ---------- A 信息式 ----------
+function renderA() {
+  if (UI.a.open) return renderAChat(byId(UI.a.open));
+  const groups = GROUPS.map(([st, name]) => {
+    const list = S.sessions.filter(s => s.state === st); if (!list.length) return '';
+    return `<div class="sec-h"><span>${name}</span><span class="num">${list.length}</span></div><div class="group">${list.map(s => `
+      <button class="row" data-act="a-open" data-id="${s.id}">${monogram(s)}
+        <div class="row-main"><div class="row-l1"><b>${esc(s.title)}</b><span class="row-time">${esc(s.time)}</span></div>
+        <div class="row-l2 ${st === 'waiting' ? 'waiting' : ''}">${st === 'running' ? '<div class="spin"></div>' : st === 'waiting' ? '<div class="dot waiting"></div>' : ''}<span>${esc(s.project)} · ${esc(preview(s))}</span></div></div>
+      </button>`).join('')}</div>`;
+  }).join('');
+  const q = quotaMain();
+  return `<div class="screen"><div class="scroll"><div class="home"><div class="aura"></div>
+    <div class="h-title">Kite</div>
+    <div class="h-sub"><div class="dot online"></div>家里的电脑 · 在线</div>
+    <div class="search">${ic('search')} 搜索会话</div>
+    ${groups}</div></div>${edges()}
+    <div class="float-top"><span></span><div class="gcap glass">
+      <button data-act="sheet-quota" aria-label="额度已用 ${q.p}%">${ring(q.p, 26, 3)}</button>
+      <button data-act="new" aria-label="新会话">${ic('compose')}</button></div></div>
+    ${sheetHTML()}</div>`;
+}
+function renderAChat(s) {
+  return `<div class="screen push-in">
+    <div class="scroll" data-bottom><div class="msgs">${s.msgs.map(msgHTML).join('')}${nowLine(s)}${askCard(s)}</div></div>${edges()}
+    <div class="float-top"><button class="gbtn glass" data-act="a-back" aria-label="返回">${ic('back')}</button>
+      <div class="title-pill glass"><b>${esc(s.project)}</b><span><div class="dot ${s.state}"></div>${STATE_TXT[s.state]}</span></div>
+      ${ctxBtn(s)}</div>
+    <div class="float-bottom">${composer(s.id)}</div>
+    ${sheetHTML()}</div>`;
+}
+
+// ---------- B 收件箱 ----------
+function renderB() {
+  const waiting = S.sessions.filter(s => s.state === 'waiting');
+  let body;
+  if (UI.b.tab === 'inbox') {
+    const running = S.sessions.filter(s => s.state === 'running'), done = S.sessions.filter(s => s.state === 'done');
+    const q = quotaMain();
+    body = `<div class="home"><div class="aura"></div>
+      <div class="h-title">${waiting.length ? waiting.length + ' 件事等你' : '待处理'}</div>
+      <div class="h-sub"><div class="dot online"></div>家里的电脑 · 在线</div>
+      <button class="b-quota" data-act="sheet-quota">${ring(q.p, 34, 4, true)}<div><b>5 小时额度已用 ${q.p}%</b><span>${q.reset} · 本周 ${S.quota[1].p}%</span></div>${ic('chev')}</button>
+      ${waiting.length ? `<div class="b-cards">${waiting.map(s => {
+        const ctx = lastAi(s);
+        return askCard(s, `<div class="b-card-h">${monogram(s, 30)}<b>${esc(s.project)}</b><span>${esc(s.time)}</span></div><div class="b-ctx">${ctx ? md(ctx.t) : ''}</div>`,
+          `<button class="b-open" data-act="b-convo" data-id="${s.id}">查看完整对话 ${ic('chev')}</button>`);
+      }).join('')}</div>` : `<div class="b-empty">${ic('check')}<b>都处理完了</b>Claude 需要你的时候会通知你</div>`}
+      ${running.length ? `<div class="sec-h"><span>正在干活</span><span class="num">${running.length}</span></div><div class="group">${running.map(s => `
+        <button class="b-run row" data-act="b-convo" data-id="${s.id}">
+          <div class="b-run-l1">${monogram(s, 26)}<b>${esc(s.title)}</b><span class="num">${esc(s.time)}</span></div>
+          <div class="b-run-now"><div class="spin"></div>${esc(s.now || '')}</div></button>`).join('')}</div>` : ''}
+      ${done.length ? `<div class="sec-h"><span>刚结束</span><span class="num">${done.length}</span></div><div class="group">${done.map(s => `
+        <button class="row" data-act="b-convo" data-id="${s.id}">${monogram(s)}<div class="row-main"><div class="row-l1"><b>${esc(s.title)}</b><span class="row-time">${esc(s.time)}</span></div><div class="row-l2"><span>${esc(preview(s))}</span></div></div></button>`).join('')}</div>` : ''}
+      </div>`;
+  } else if (UI.b.tab === 'all') {
+    body = `<div class="home"><div class="aura"></div><div class="h-title">会话</div><div class="h-sub">最近 7 天 · ${S.sessions.length} 个</div>
+      <div class="group">${S.sessions.map(s => `<button class="row" data-act="b-convo" data-id="${s.id}">${monogram(s)}<div class="row-main"><div class="row-l1"><b>${esc(s.title)}</b><span class="row-time">${esc(s.time)}</span></div><div class="row-l2"><div class="dot ${s.state}"></div><span class="mono">${esc(s.dir)}</span></div></div></button>`).join('')}</div></div>`;
+  } else {
+    body = `<div class="home"><div class="aura"></div><div class="h-title">用量</div><div class="h-sub"><div class="dot online"></div>家里的电脑 · Claude Code 2.1</div>
+      <div class="sec-h"><span>订阅额度</span><span>示例数据</span></div>
+      <div class="group"><div class="inset">${quotaPanel()}</div></div>
+      <div class="sec-h"><span>各会话上下文</span><span>点开看明细</span></div>
+      <div class="group">${S.sessions.map(s => { const p = ctxPct(s); return `<button class="ctx-row" data-act="sheet-ctx" data-id="${s.id}">
+        <div class="meter-l1"><b>${esc(s.project)}</b><span class="num">${k(ctxUsed(s))} / ${WINDOW}k</span></div>
+        <div class="bar"><i style="width:${p}%;background:${levelColor(p) === 'var(--label)' ? 'var(--accent)' : levelColor(p)}"></i></div></button>`; }).join('')}</div></div>`;
+  }
+  const tab = (key, icon, label, badge) => `<button class="tab ${UI.b.tab === key ? 'on' : ''}" data-act="b-tab" data-id="${key}">${ic(icon)}${label}${badge ? `<span class="badge">${badge}</span>` : ''}</button>`;
+  let convo = '';
+  if (UI.b.convo) {
+    const s = byId(UI.b.convo);
+    convo = `<div class="dim" data-act="b-close"></div><div class="sheet tall glass thick"><div class="grab"></div>
+      <div class="sheet-h"><h2>${esc(s.project)}<span class="sub">${STATE_TXT[s.state]} · ${esc(s.model)}</span></h2>
+        <div style="display:flex;gap:8px;align-items:center">${ring(ctxPct(s), 32, 3, true).replace('<span class="ring-wrap">', `<span class="ring-wrap" role="button" tabindex="0" data-act="sheet-ctx" data-id="${s.id}" aria-label="上下文 ${ctxPct(s)}%" style="cursor:pointer">`)}
+        <button class="xbtn" data-act="b-close" aria-label="关闭">${ic('x')}</button></div></div>
+      <div class="sheet-convo"><div class="scroll" data-bottom><div class="msgs" style="padding-top:8px">${s.msgs.map(msgHTML).join('')}${nowLine(s)}${askCard(s)}</div></div>
+      <div class="float-bottom">${composer(s.id)}</div></div></div>`;
+  }
+  return `<div class="screen"><div class="scroll">${body}</div>${edges()}
+    <div class="float-top"><span></span><button class="gbtn glass" data-act="new" aria-label="新会话">${ic('compose')}</button></div>
+    <div class="float-bottom"><div class="tabbar glass">${tab('inbox', 'tray', '待处理', waiting.length)}${tab('all', 'bubble', '会话')}${tab('use', 'gauge', '用量')}</div></div>
+    ${convo}${sheetHTML()}</div>`;
+}
+
+// ---------- C 专注式 ----------
+function renderC() {
+  const s = byId(UI.c.cur), q = quotaMain();
+  const chips = S.sessions.map(x => `<button class="chip ${x.id === s.id ? 'on' : ''}" data-act="c-pick" data-id="${x.id}"><div class="dot ${x.state}"></div>${esc(x.project)}</button>`).join('');
+  const items = s.msgs.map(m => {
+    if (m.r === 'user') return `<div class="tl-i you"><div class="tl-who">你</div><div class="tl-you">${md(m.t)}</div></div>`;
+    if (m.r === 'ai') return `<div class="tl-i"><div class="tl-ai">${md(m.t)}</div></div>`;
+    return `<div class="tl-i"><div class="tl-tool"><span>${esc(m.t)}</span><span class="d">${esc(m.d || '')}</span></div>${m.diff ? `<div class="diff" style="margin-left:0">${m.diff.map(([k, l]) => `<span class="${k === '+' ? 'p' : 'n'}">${k} ${esc(l)}</span>`).join('\n')}</div>` : ''}</div>`;
+  }).join('') + (s.state === 'running' ? `<div class="tl-i now"><div class="tl-now">${esc(s.now || '正在干活…')}</div></div>` : '') + (s.pending ? `<div class="tl-i ask"><div class="tl-now" style="color:var(--orange)">等你决定</div></div>` : '');
+  const p = s.pending;
+  const ask = p ? `<div class="c-ask glass thick">${askBody(s)}</div>` : '';
+  const pad = p ? (p.kind === 'bash' ? 330 : 380) : 100;
+  return `<div class="screen">
+    <div class="scroll" data-bottom><div class="tl" style="padding-bottom:${pad}px">
+      <div class="c-title"><b>${esc(s.title)}</b><span class="mono">${esc(s.dir)}</span>
+        <button class="c-ctx" data-act="sheet-ctx" data-id="${s.id}">${ring(ctxPct(s), 18, 2.5)}<span class="num">上下文 ${ctxPct(s)}% · ${k(ctxUsed(s))} / ${WINDOW}k</span></button></div>
+      <div class="tl-line">${items}</div></div></div>${edges()}
+    <div class="float-top c-top"><div class="c-chips glass">${chips}<button class="chip add" data-act="new" aria-label="新会话">${ic('plus')}</button></div>
+      <button class="gbtn glass" data-act="sheet-quota" aria-label="额度已用 ${q.p}%">${ring(q.p, 30, 3, true)}</button></div>
+    <div class="float-bottom">${ask}${composer(s.id, '告诉 Claude…')}</div>
+    ${sheetHTML()}</div>`;
+}
+
+// ---------- 切换与渲染 ----------
+const VARIANTS = [['a', 'A', '信息式', renderA], ['b', 'B', '收件箱', renderB], ['c', 'C', '专注式', renderC]];
+const cur = () => { const h = location.hash.slice(1).toLowerCase(); return VARIANTS.find(v => v[0] === h) || VARIANTS[0]; };
+let lastVariant = null;
+function render() {
+  const v = cur(), app = document.getElementById('app');
+  const keep = lastVariant === v[0] ? [...app.querySelectorAll('.scroll:not([data-bottom])')].map(n => n.scrollTop) : null;
+  app.innerHTML = v[3]();
+  app.querySelectorAll('[data-bottom]').forEach(n => { n.scrollTop = n.scrollHeight; });
+  if (keep) app.querySelectorAll('.scroll:not([data-bottom])').forEach((n, i) => { if (keep[i] != null) n.scrollTop = keep[i]; });
+  app.querySelectorAll('[data-draft]').forEach(n => { n.value = UI.draft; });
+  lastVariant = v[0];
+  document.getElementById('proto').innerHTML = `<div class="pbar"><button data-p="-1" aria-label="上一个方案">‹</button><span>${v[1]}<small>${v[2]}</small></span><button data-p="1" aria-label="下一个方案">›</button></div>`;
+}
+function step(d) {
+  const i = VARIANTS.indexOf(cur()), n = VARIANTS[(i + d + VARIANTS.length) % VARIANTS.length];
+  UI.sheet = null; location.hash = n[0];
+}
+window.addEventListener('hashchange', render);
+document.getElementById('proto').addEventListener('click', e => { const b = e.target.closest('[data-p]'); if (b) step(+b.dataset.p); });
+document.addEventListener('keydown', e => {
+  const t = e.target;
+  if (t.matches && t.matches('input, textarea, [contenteditable]')) {
+    if (e.key === 'Enter' && t.dataset.draft !== undefined && !e.isComposing) {
+      const s = t.closest('.comp').querySelector('[data-act="send"]'); if (s) send(s.dataset.id);
+    }
+    return;
+  }
+  if (e.key === 'Escape' && UI.sheet) { UI.sheet = null; render(); return; }
+  if (e.key === 'ArrowLeft') step(-1); if (e.key === 'ArrowRight') step(1);
+});
+document.addEventListener('input', e => { if (e.target.dataset && e.target.dataset.draft !== undefined) UI.draft = e.target.value; });
+document.getElementById('app').addEventListener('click', e => {
+  const b = e.target.closest('[data-act]'); if (!b) return;
+  const id = b.dataset.id;
+  switch (b.dataset.act) {
+    case 'a-open': UI.a.open = id; break;
+    case 'a-back': UI.a.open = null; break;
+    case 'b-tab': UI.b.tab = id; break;
+    case 'b-convo': UI.b.convo = id; break;
+    case 'b-close': UI.b.convo = null; break;
+    case 'c-pick': UI.c.cur = id; UI.draft = ''; break;
+    case 'sheet-quota': UI.sheet = { kind: 'quota' }; break;
+    case 'sheet-ctx': UI.sheet = { kind: 'ctx', id }; break;
+    case 'sheet-close': UI.sheet = null; break;
+    case 'compact': { const s = byId(id); s.ctx = 6.8; UI.sheet = null; toast('已压缩：对话消息剩 ' + k(s.ctx)); break; }
+    case 'clear': UI.sheet = null; toast('原型：这里会在同一目录新开对话'); break;
+    case 'allow': case 'always': case 'deny': act(id, b.dataset.act); return;
+    case 'pick': act(id, 'pick', +b.dataset.arg); return;
+    case 'send': send(id); return;
+    case 'new': toast('原型：这里会选目录、新开会话'); return;
+    case 'photo': toast('原型：这里会选照片或截图'); return;
+  }
+  render();
+});
+render();
+</script>

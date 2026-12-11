@@ -1,0 +1,10 @@
+{
+  "name": "Kite",
+  "short_name": "Kite",
+  "description": "电脑上的 Claude Code，线在手机上",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#000000",
+  "theme_color": "#000000",
+  "icons": [{ "src": "/icon.svg", "sizes": "any", "type": "image/svg+xml" }]
+}
