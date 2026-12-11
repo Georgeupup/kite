@@ -1,7 +1,10 @@
 //! 网页入口：静态页面 + 一条 WebSocket（`/ws`）。
 //!
-//! 访问控制（第一阶段只在本机用）：从这台机器自己（回环地址）来的请求直接放行；其他来源（比如 Docker 宿主机经
-//! 端口映射进来的浏览器）要带一次启动时打印的访问链接 `?k=…`，之后靠 HttpOnly Cookie。
+//! 访问控制：从这台机器自己（回环地址）直接来的请求放行；其他来源（比如 Docker 宿主机经端口映射进来的浏览器）
+//! 要带一次启动时打印的访问链接 `?k=…`，之后靠 HttpOnly Cookie。
+//!
+//! 经反向代理 / ssh 隧道从外网进来的请求在这里看也是回环地址，所以：带了代理头（`X-Forwarded-For` 等）的请求
+//! 不算本机；`--public-listen` 开的那个端口（给隧道用）一律要令牌。
 //!
 //! WebSocket 上的消息都是 JSON：网页发 `{"op": …}`，agent 回 `{"t": …}`；中枢的广播原样转发。
 
@@ -31,6 +34,19 @@ pub const COOKIE: &str = "kite_k";
 pub struct App {
     pub hub: Arc<Hub>,
     pub token: Arc<str>,
+    /// 回环地址免令牌（公网入口那个端口设成 false）
+    pub trust_loopback: bool,
+}
+
+/// 反向代理会加的头：带了就说明请求其实来自别处
+const PROXY_HEADERS: [&str; 4] = ["x-forwarded-for", "x-real-ip", "forwarded", "x-forwarded-host"];
+
+fn is_local(app: &App, peer: &SocketAddr, req: &Request) -> bool {
+    app.trust_loopback && peer.ip().is_loopback() && !PROXY_HEADERS.iter().any(|h| req.headers().contains_key(*h))
+}
+
+fn via_https(req: &Request) -> bool {
+    req.headers().get("x-forwarded-proto").is_some_and(|v| v.as_bytes().eq_ignore_ascii_case(b"https"))
 }
 
 pub fn router(app: App, web: &Path) -> Router {
@@ -57,12 +73,13 @@ fn same(a: &str, b: &str) -> bool {
 }
 
 async fn guard(State(app): State<App>, ConnectInfo(peer): ConnectInfo<SocketAddr>, req: Request, next: Next) -> Response {
-    if peer.ip().is_loopback() || cookie_token(&req).is_some_and(|t| same(&t, &app.token)) {
+    if is_local(&app, &peer, &req) || cookie_token(&req).is_some_and(|t| same(&t, &app.token)) {
         return next.run(req).await;
     }
     if query_token(&req).is_some_and(|t| same(&t, &app.token)) {
         let mut r = Redirect::to(req.uri().path()).into_response();
-        let c = format!("{COOKIE}={}; Path=/; HttpOnly; SameSite=Strict; Max-Age=31536000", app.token);
+        let secure = if via_https(&req) { "; Secure" } else { "" };
+        let c = format!("{COOKIE}={}; Path=/; HttpOnly; SameSite=Strict; Max-Age=31536000{secure}", app.token);
         r.headers_mut().insert(header::SET_COOKIE, c.parse().unwrap());
         return r;
     }
@@ -217,6 +234,39 @@ mod tests {
         let a = load_token(d.path()).unwrap();
         assert_eq!(a.len(), 48);
         assert_eq!(load_token(d.path()).unwrap(), a);
+    }
+
+    fn req(headers: &[(&str, &str)]) -> Request {
+        let mut b = Request::builder().uri("/");
+        for (k, v) in headers {
+            b = b.header(*k, *v);
+        }
+        b.body(axum::body::Body::empty()).unwrap()
+    }
+
+    fn app(trust_loopback: bool) -> App {
+        let d = tempfile::tempdir().unwrap();
+        let hub = Hub::new(crate::hub::Config {
+            claude: "claude".into(),
+            root: d.path().into(),
+            projects: d.path().into(),
+            idle: Duration::from_secs(60),
+            model: None,
+            data: d.path().into(),
+        });
+        App { hub, token: "t".into(), trust_loopback }
+    }
+
+    #[tokio::test]
+    async fn proxied_loopback_is_not_local() {
+        let lo: SocketAddr = "127.0.0.1:9".parse().unwrap();
+        let lan: SocketAddr = "192.168.1.2:9".parse().unwrap();
+        let a = app(true);
+        assert!(is_local(&a, &lo, &req(&[])));
+        assert!(!is_local(&a, &lan, &req(&[])));
+        assert!(!is_local(&a, &lo, &req(&[("X-Forwarded-For", "1.2.3.4")])));
+        assert!(!is_local(&a, &lo, &req(&[("Forwarded", "for=1.2.3.4")])));
+        assert!(!is_local(&app(false), &lo, &req(&[])));
     }
 
     #[test]

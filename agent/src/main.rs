@@ -8,6 +8,7 @@ mod usage;
 
 use std::net::SocketAddr;
 use std::path::PathBuf;
+use std::future::IntoFuture;
 use std::time::Duration;
 
 use anyhow::{Context, Result};
@@ -19,6 +20,9 @@ struct Args {
     /// 监听地址
     #[arg(long, env = "KITE_LISTEN", default_value = "0.0.0.0:8000")]
     listen: SocketAddr,
+    /// 公网入口（给反向代理 / ssh 隧道用）：这个端口上本机来的请求也要令牌，比如 127.0.0.1:8001
+    #[arg(long, env = "KITE_PUBLIC_LISTEN")]
+    public_listen: Option<SocketAddr>,
     /// 只允许在这个目录下开会话
     #[arg(long, env = "KITE_ROOT", default_value = "/workspace")]
     root: PathBuf,
@@ -68,10 +72,20 @@ async fn main() -> Result<()> {
         data: data.clone(),
     });
     tokio::spawn(hub.clone().load_models());
-    let app = server::App { hub, token: token.clone().into() };
+    let app = server::App { hub, token: token.clone().into(), trust_loopback: true };
     let listener = tokio::net::TcpListener::bind(a.listen).await.with_context(|| format!("监听 {} 失败", a.listen))?;
     tracing::info!("网页目录：{}", web.display());
     println!("Kite 已启动。本机打开：http://localhost:{}/?k={token}", a.listen.port());
-    axum::serve(listener, server::router(app, &web).into_make_service_with_connect_info::<SocketAddr>()).await?;
+    let local = axum::serve(listener, server::router(app.clone(), &web).into_make_service_with_connect_info::<SocketAddr>());
+    match a.public_listen {
+        Some(addr) => {
+            let pl = tokio::net::TcpListener::bind(addr).await.with_context(|| format!("监听 {addr} 失败"))?;
+            println!("公网入口：{addr}（一律要令牌）");
+            let public = server::App { trust_loopback: false, ..app };
+            let public = axum::serve(pl, server::router(public, &web).into_make_service_with_connect_info::<SocketAddr>());
+            tokio::try_join!(local.into_future(), public.into_future())?;
+        }
+        None => local.await?,
+    }
     Ok(())
 }

@@ -1,0 +1,5 @@
+# 服务器上的 /etc/caddy/Caddyfile。域名下来后把下面这行换成 kite.aixiaoli.fun，然后 sudo systemctl reload caddy
+129-146-126-68.sslip.io {
+	encode zstd gzip
+	reverse_proxy 127.0.0.1:18000
+}

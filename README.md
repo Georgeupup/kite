@@ -26,9 +26,20 @@ cargo build --release                          # → target/release/kite-agent
 | `--listen` | `KITE_LISTEN` | `0.0.0.0:8000` |
 | `--root` | `KITE_ROOT` | `/workspace` |
 | `--model` | `KITE_MODEL` | claude 自己的默认 |
+| `--public-listen` | `KITE_PUBLIC_LISTEN` | 不开（给反向代理 / 隧道用，比如 `127.0.0.1:8001`；这个端口上一律要令牌） |
 | `--idle-mins` | `KITE_IDLE_MINS` | `30`（空闲多久关掉 claude 进程，再发消息会自动接上） |
 
 开发网页：`kite-agent` 跑着的时候在 `web/` 里 `npm run dev`，打开 http://localhost:5173 。
+
+## 临时外网访问（relay 写好之前）
+
+```
+手机 ──HTTPS──▶ 服务器 Caddy ──▶ 127.0.0.1:18000 ══ssh -R══▶ 本机 127.0.0.1:8001（kite-agent --public-listen）
+```
+
+- 服务器：`deploy/Caddyfile` 放到 `/etc/caddy/Caddyfile`；iptables 和云控制台安全列表放行 80、443。
+- 本机：`setsid deploy/tunnel.sh >> /tmp/kite-tunnel.log 2>&1 < /dev/null &`（`~/.ssh/config` 里要有 `oracle` 这台主机）。
+- 第一次在手机上打开 `https://<域名>/?k=<令牌>`，令牌在 `~/.local/share/kite/local-token`。
 
 ## 测试
 
