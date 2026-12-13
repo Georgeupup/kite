@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { stepSummary, toItems, toTurns } from './transcript';
+import { groupLabel, groupSteps, stepSummary, toItems, toTurns } from './transcript';
 
 const ai = (content: unknown[], seq: number) => ({ type: 'assistant', _seq: seq, message: { role: 'assistant', content } });
 const user = (content: unknown, seq: number) => ({ type: 'user', _seq: seq, message: { role: 'user', content } });
@@ -10,6 +10,26 @@ describe('toItems', () => {
     expect(items.map(i => i.k)).toEqual(['user', 'ai']);
     expect(items[0]).toMatchObject({ k: 'user', text: '你好' });
     expect(items[1]).toMatchObject({ k: 'ai', text: '在的' });
+  });
+
+  it('hides messages claude inserts itself, such as a loaded skill', () => {
+    const skill = [{ type: 'text', text: 'Base directory for this skill: /root/.claude/skills/x\n\n# X' }];
+    const items = toItems([
+      user('帮我改配色', 1),
+      { ...user(skill, 2), isSynthetic: true },
+      { ...user(skill, 3), isMeta: true },
+      ai([{ type: 'text', text: '好的' }], 4),
+    ]);
+    expect(items.map(i => i.k)).toEqual(['user', 'ai']);
+  });
+
+  it('shows images by link when the computer sent a link, and by data URL when it is base64', () => {
+    const items = toItems([user([
+      { type: 'image', source: { type: 'url', url: '/img/1/s/1/0', media_type: 'image/png' } },
+      { type: 'image', source: { type: 'base64', media_type: 'image/jpeg', data: 'eW8=' } },
+      { type: 'text', text: '看图' },
+    ], 1)]);
+    expect(items[0]).toMatchObject({ k: 'user', imgs: ['/img/1/s/1/0', 'data:image/jpeg;base64,eW8='] });
   });
 
   it('pairs tool_use with its tool_result and hides the result message', () => {
@@ -112,5 +132,40 @@ describe('images', () => {
     ]);
     expect(items[0]).toMatchObject({ k: 'user', images: 1, imgs: ['data:image/png;base64,AAAA'] });
     expect(items[1]).toMatchObject({ k: 'tool', status: 'ok', imgs: ['data:image/png;base64,AAAA'] });
+  });
+});
+
+describe('thinking and tool groups', () => {
+  it('shows thinking blocks that have text and drops empty ones', () => {
+    const items = toItems([ai([
+      { type: 'thinking' },
+      { type: 'thinking', thinking: '  ' },
+      { type: 'thinking', thinking: '原因已找到，我正在修复\n\n' },
+      { type: 'text', text: '好了' },
+    ], 1)]);
+    expect(items.map(i => i.k)).toEqual(['think', 'ai']);
+    expect(items[0]).toMatchObject({ text: '原因已找到，我正在修复' });
+  });
+
+  it('merges runs of tool calls and breaks them at text, thinking and asks', () => {
+    const tool = (id: string, name: string, input: object) => ({ type: 'tool_use', id, name, input });
+    const items = toItems([
+      ai([tool('a', 'Read', { file_path: '/x/a.md' }), tool('b', 'Bash', { command: 'git log' }), tool('c', 'Read', { file_path: 'b.rs' })], 1),
+      ai([tool('d', 'Bash', { command: 'ps' })], 2),
+      ai([{ type: 'thinking', thinking: '找到了' }, tool('e', 'Bash', { command: 'cargo build' })], 3),
+      ai([{ type: 'text', text: '再看看' }, tool('f', 'Grep', { pattern: 'x' }), tool('g', 'Task', { description: '查资料' })], 4),
+    ]);
+    const steps = groupSteps(items);
+    expect(steps.map(s => s.k)).toEqual(['group', 'think', 'tool', 'ai', 'group']);
+    const g = steps[0] as Extract<typeof steps[number], { k: 'group' }>;
+    expect(g.tools).toHaveLength(4);
+    expect(groupLabel(g.tools)).toBe('读取 2 个文件 · 运行 2 条命令');
+    expect(g.tools[1]).toMatchObject({ detail: 'git log' });
+    expect(groupLabel((steps[4] as typeof g).tools)).toBe('搜索 1 次 · 运行 1 个子任务');
+  });
+
+  it('does not count thinking as a step', () => {
+    const items = toItems([ai([{ type: 'thinking', thinking: '想' }, { type: 'tool_use', id: 'a', name: 'Read', input: { file_path: 'a' } }], 1)]);
+    expect(stepSummary(items)).toBe('1 步 · 读取');
   });
 });

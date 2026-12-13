@@ -29,6 +29,8 @@ export const pct = (used?: number | null, total?: number | null) => used && tota
 
 /** 用量越高越醒目：平时用文字色，75% 起橙色，90% 起红色 */
 export const level = (p: number) => p >= 90 ? 'var(--red)' : p >= 75 ? 'var(--orange)' : 'var(--label)';
+/** 同上，但用作文字颜色：橙、红原色当文字太浅，换加深的版本 */
+export const levelText = (p: number) => p >= 90 ? 'var(--red-text)' : p >= 75 ? 'var(--orange-text)' : 'var(--label)';
 
 const HUES = ['#5E5CE6', '#FF9F0A', '#30B0C7', '#34C759', '#FF375F', '#AF52DE', '#0A84FF', '#A2845E'];
 export function hue(s: string): string {

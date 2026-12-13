@@ -23,7 +23,7 @@ Kite（风筝）：电脑上的 Claude Code 在飞，线在手机上。出门在
 | 14 | 账号：relay 上不开放注册，用服务器命令建账号；浏览器账号密码登录，30 天免登录，多设备；电脑端 `kite login` 换设备令牌（不存密码，可吊销）；数据结构支持多台电脑 | 仿照 looklook |
 | 15 | 不做二次验证。补偿措施：强密码（≥12 位）、登录失败限速与锁定、新设备登录时推送通知、网页上可一键踢掉所有设备 | 用户决定，不增加登录步骤 |
 | 16 | 电脑本地入口：agent 监听容器 8000 端口（已映射到宿主机），本机访问免登录；外网走 `https://kite.aixiaoli.fun` | 不用改 Docker |
-| 13 | 常驻方式参照 looklook：容器 `entrypoint.sh` 里加 autostart（带崩溃重启）；开发阶段手动启动 | 容器无 systemd |
+| 13 | 常驻方式参照 looklook：容器 `entrypoint.sh` 里的 `kite_autostart` 调 `/usr/local/bin/kite-autostart.sh`，拉起 agent（退出 5 秒后重启）和 `deploy/tunnel.sh`；`KITE_AUTOSTART=0` 可关（2026-12-11 起） | 容器无 systemd |
 
 ## 环境事实
 

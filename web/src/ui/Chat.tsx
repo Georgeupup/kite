@@ -1,8 +1,8 @@
 // 对话页：悬浮的返回键、标题胶囊、上下文圆环；底部是玻璃输入栏，待处理的请求从输入栏上方浮起
-import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { closeSession, interrupt, sendMessage, showImages, toast, useStore } from '../lib/store';
+import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from 'react';
+import { closeSession, getState, interrupt, loadOlder, sendMessage, showImages, toast, useStore } from '../lib/store';
 import { md, pct, project } from '../lib/format';
-import { stepSummary, toItems, toTurns, type Item } from '../lib/transcript';
+import { groupLabel, groupSteps, stepSummary, toItems, toTurns, type Group, type Item, type Step } from '../lib/transcript';
 import { prepare, type Img } from '../lib/image';
 import { AskBody } from './Ask';
 import { SettingsChips } from './Settings';
@@ -43,7 +43,29 @@ function ToolRow({ it }: { it: Extract<Item, { k: 'tool' }> }) {
   );
 }
 
-export function Row({ it }: { it: Item }) {
+/** 连续几次工具调用收成一行：“读取 2 个文件 · 运行 3 条命令”，后面淡淡地跟着最近一步在干什么；点开是每一步 */
+function ToolGroup({ g }: { g: Group }) {
+  const [open, setOpen] = useState(false);
+  const running = g.tools.some(t => t.status === 'run');
+  const failed = g.tools.filter(t => t.status === 'err').length;
+  const last = [...g.tools].reverse().find(t => t.status === 'run') ?? g.tools[g.tools.length - 1];
+  const imgs = g.tools.flatMap(t => t.imgs);
+  const names = new Set(g.tools.map(t => toolIcon(t.name)));
+  return (
+    <>
+      <button className="m-tool m-group" onClick={() => setOpen(o => !o)} aria-expanded={open}>
+        <Icon n={names.size === 1 ? toolIcon(g.tools[0].name) : 'list'} />
+        <b>{groupLabel(g.tools)}</b>
+        {last.detail && <span className="d">{last.detail}</span>}
+        <span className={`st ${failed ? 'err' : ''}`}>{running ? <span className="spin" style={{ display: 'inline-block' }} /> : failed ? `${failed} 个失败` : ''}</span>
+      </button>
+      {!open && <Thumbs imgs={imgs} className="tool" />}
+      {open && <div className="m-group-body">{g.tools.map(t => <ToolRow key={t.id} it={t} />)}</div>}
+    </>
+  );
+}
+
+export function Row({ it }: { it: Item | Step }) {
   switch (it.k) {
     case 'user': return (
       <div className="m-user-wrap" id={`u-${it.id}`}>
@@ -52,7 +74,9 @@ export function Row({ it }: { it: Item }) {
       </div>
     );
     case 'ai': return <div className="m-ai" dangerouslySetInnerHTML={{ __html: md(it.text) }} />;
+    case 'think': return <div className="m-think" dangerouslySetInnerHTML={{ __html: md(it.text) }} />;
     case 'tool': return <ToolRow it={it} />;
+    case 'group': return <ToolGroup g={it} />;
     case 'note': return <div className="m-note">{it.text}</div>;
     case 'ask': return (
       <div className={`m-ask ${it.resolved ? 'done' : ''}`}><Icon n="hand" />
@@ -79,7 +103,7 @@ export function Transcript({ items, running }: { items: Item[]; running: boolean
             <span className="rule" />
           </button>
         )}
-        {exp && t.steps.length > 0 && <div className="m-steps-body">{t.steps.map(s => <Row key={s.id} it={s} />)}</div>}
+        {exp && t.steps.length > 0 && <div className="m-steps-body">{groupSteps(t.steps).map(s => <Row key={s.id} it={s} />)}</div>}
         {t.answer && <Row it={t.answer} />}
         {t.notes.map(n => <Row key={n.id} it={n} />)}
       </Fragment>
@@ -170,6 +194,36 @@ export function Composer({ sid, running, onSent, cwd, autoFocus, opts, desk, chi
   );
 }
 
+/**
+ * 往上翻：离顶部不远时自动取更早的一页（内容不满一屏时也取）；取回来插在上面，保持你正在看的位置不跳。
+ * 返回给滚动容器 onScroll 用的函数，和放在对话最上面的那一行
+ */
+export function useOlder(scroller: RefObject<HTMLDivElement | null>, sid: string) {
+  const open = useStore(st => (st.open?.sid === sid ? st.open : null));
+  const first: number | undefined = open?.msgs[0]?._seq;
+  const prev = useRef<{ h: number; first?: number }>({ h: 0 });
+  const check = (el: HTMLDivElement) => {
+    const o = getState().open;
+    if (o?.sid === sid && o.start > 0 && !o.older && !o.loading && el.scrollTop < 600) loadOlder(sid);
+  };
+  useLayoutEffect(() => {
+    const el = scroller.current;
+    if (!el) return;
+    const p = prev.current;
+    if (p.first !== undefined && first !== undefined && first < p.first) el.scrollTop += el.scrollHeight - p.h;
+    prev.current = { h: el.scrollHeight, first };
+    if (el.scrollHeight <= el.clientHeight + 600) check(el);
+  });
+  const onScroll = (el: HTMLDivElement) => {
+    prev.current = { ...prev.current, h: el.scrollHeight };
+    check(el);
+  };
+  const top = open && open.start > 0
+    ? <button className="m-older" onClick={() => loadOlder(sid)} disabled={open.older}>{open.older ? <><span className="spin" />正在加载更早的消息</> : `还有 ${open.start} 条更早的消息`}</button>
+    : null;
+  return { onScroll, top };
+}
+
 export function Chat({ sid, onContext, embedded }: { sid: string; onContext: () => void; embedded?: boolean }) {
   const s = useStore(st => st.sessions[sid]);
   const open = useStore(st => st.open);
@@ -178,6 +232,7 @@ export function Chat({ sid, onContext, embedded }: { sid: string; onContext: () 
   const dock = useRef<HTMLDivElement>(null);
   const [pad, setPad] = useState(120);
   const stick = useRef(true);
+  const older = useOlder(scroller, sid);
   const pending = s?.pending?.[0];
   const [renaming, setRenaming] = useState(false);
 
@@ -197,8 +252,9 @@ export function Chat({ sid, onContext, embedded }: { sid: string; onContext: () 
   const p = pct(s.ctx?.used, s.ctx?.window);
   return (
     <div className={`screen ${embedded ? '' : 'push-in'}`}>
-      <div className="scroll" ref={scroller} onScroll={e => { const el = e.currentTarget; stick.current = el.scrollHeight - el.scrollTop - el.clientHeight < 80; }}>
+      <div className="scroll" ref={scroller} onScroll={e => { const el = e.currentTarget; stick.current = el.scrollHeight - el.scrollTop - el.clientHeight < 80; older.onScroll(el); }}>
         <div className="msgs" style={{ paddingBottom: pad }}>
+          {older.top}
           {open?.loading && items.length === 0 && <div className="m-now"><div className="spin" />正在读取对话…</div>}
           <Transcript items={items} running={s.state === 'running'} />
           {s.state === 'running' && <div className="m-now"><div className="spin" />Claude 正在干活…</div>}

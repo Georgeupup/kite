@@ -1,10 +1,10 @@
 // 电脑浏览器的界面：布局学 Claude 网页版（左侧栏 + 居中的对话列），质感用苹果的（侧栏材质、系统色、克制的玻璃）
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { fetchDirs, openSession, closeSession, useStore, type Prefs, type Summary } from '../lib/store';
-import { ago, kTok, level, pct, project, until } from '../lib/format';
+import { ago, kTok, pct, project, until } from '../lib/format';
 import { toItems } from '../lib/transcript';
 import { AskBody } from './Ask';
-import { Composer, Transcript } from './Chat';
+import { Composer, Transcript, useOlder } from './Chat';
 import { QuotaMeters } from './Home';
 import { SettingsChips } from './Settings';
 import { NewFolder } from './NewFolder';
@@ -21,13 +21,15 @@ function loadOpen(): Record<string, boolean> {
   try { return JSON.parse(localStorage.getItem(OPEN_KEY) ?? '{}'); } catch { return {}; }
 }
 
-// ---------------- 侧栏 ----------------
-function Side({ view, setView, onContext }: { view: DView; setView: (v: DView) => void; onContext: (sid: string) => void }) {
+// ---------------- 侧栏：浮在淡彩底色上的圆角玻璃面板（iPadOS 风格） ----------------
+// 项目用彩色头像，会话挂在一条细线下，选中项是抬起来的胶囊；底部两个额度圆环
+function Side({ view, setView }: { view: DView; setView: (v: DView) => void }) {
   const sessions = useStore(s => s.sessions);
   const openSid = useStore(s => s.open?.sid);
   const conn = useStore(s => s.conn);
   const usage = useStore(s => s.usage);
   const [q, setQ] = useState('');
+  const [searching, setSearching] = useState(false);
   const [open, setOpen] = useState(loadOpen);
   const list = useMemo(() => Object.values(sessions).sort((a, b) => b.updated - a.updated), [sessions]);
   const waiting = list.filter(s => s.state === 'waiting').length;
@@ -44,57 +46,69 @@ function Side({ view, setView, onContext }: { view: DView; setView: (v: DView) =
     return n;
   });
   const go = (sid: string) => { openSession(sid); setView({ kind: 'chat' }); };
-  const session = usage?.limits.find(l => l.kind === 'session');
-  const weekly = usage?.limits.find(l => l.kind === 'weekly_all');
-  void onContext;
+  const to = (kind: 'inbox' | 'use') => { closeSession(); setView({ kind }); };
+  const stopSearch = () => { setQ(''); setSearching(false); };
+  const five = usage?.limits.find(l => l.kind === 'session');
+  const week = usage?.limits.find(l => l.kind === 'weekly_all');
+  const online = conn === 'open';
   return (
-    <aside className="dside">
-      <div className="dbrand">
-        <img src="/icon.svg" alt="" /><b>Kite</b>
-        <span className={`dot ${conn === 'open' ? 'online' : 'offline'}`} title={conn === 'open' ? '电脑在线' : '连不上电脑'} />
-      </div>
-      <button className="dnew" onClick={() => { closeSession(); setView({ kind: 'new' }); }}><Icon n="compose" />新会话</button>
-      <nav className="dnav">
-        <button className={view.kind === 'inbox' ? 'on' : ''} onClick={() => { closeSession(); setView({ kind: 'inbox' }); }}>
-          <Icon n="tray" />待处理{waiting > 0 && <span className="dbadge">{waiting}</span>}
-        </button>
-        <button className={view.kind === 'use' ? 'on' : ''} onClick={() => { closeSession(); setView({ kind: 'use' }); }}><Icon n="gauge" />用量</button>
-      </nav>
-      <label className="dsearch"><Icon n="search" /><input value={q} onChange={e => setQ(e.target.value)} placeholder="搜索会话" /></label>
-      <div className="dlist">
-        {groups.map(([cwd, items], i) => {
-          const o = isOpen(cwd, i, items);
-          const busy = items.some(s => s.state === 'waiting') ? 'waiting' : items.some(s => s.state === 'running') ? 'running' : '';
-          return (
-            <div key={cwd} className="dproj">
-              <div className="dproj-h">
-                <button className="dproj-btn" onClick={() => toggle(cwd, o)} aria-expanded={o} title={cwd}>
-                  <span className={`chev ${o ? 'open' : ''}`}><Icon n="chev" /></span><Icon n="folder" /><b>{project(cwd)}</b>
-                </button>
-                {busy && <span className={`dot ${busy}`} />}
-                <span className="dcount num">{items.length}</span>
-                <button className="dadd" onClick={() => { closeSession(); setView({ kind: 'new', cwd }); }} title={`在 ${project(cwd)} 新开会话`} aria-label={`在 ${project(cwd)} 新开会话`}><Icon n="plus" /></button>
+    <div className="dside-wrap">
+      <aside className="dside">
+        <div className="dtop">
+          <img src="/icon.svg" alt="" /><b>Kite</b>
+          <span className={`dot ${online ? 'online' : 'offline'}`} title={online ? '电脑在线' : '连不上电脑'} role="img" aria-label={online ? '电脑在线' : '连不上电脑'} />
+          <button className="dround" onClick={() => (searching ? stopSearch() : setSearching(true))} title="搜索会话" aria-label="搜索会话" aria-pressed={searching}><Icon n="search" /></button>
+          <button className="dround" onClick={() => { closeSession(); setView({ kind: 'new' }); }} title="新会话" aria-label="新会话"><Icon n="compose" /></button>
+        </div>
+        {searching && (
+          <label className="dsearch"><Icon n="search" />
+            <input autoFocus value={q} onChange={e => setQ(e.target.value)} placeholder="搜索会话"
+              onKeyDown={e => { if (e.key === 'Escape') { e.stopPropagation(); stopSearch(); } }} />
+            {q && <button onClick={() => setQ('')} aria-label="清空"><Icon n="x" /></button>}
+          </label>
+        )}
+        <div className="dtiles">
+          <button className={view.kind === 'inbox' ? 'on' : ''} onClick={() => to('inbox')}>
+            <Icon n="tray" /><span>待处理</span>{waiting > 0 && <em className="num">{waiting}</em>}
+          </button>
+          <button className={view.kind === 'use' ? 'on' : ''} onClick={() => to('use')}><Icon n="gauge" /><span>用量</span></button>
+        </div>
+        <h3 className="dsec">项目</h3>
+        <div className="dlist">
+          {groups.map(([cwd, items], i) => {
+            const o = isOpen(cwd, i, items);
+            const busy = items.some(s => s.state === 'waiting') ? 'waiting' : items.some(s => s.state === 'running') ? 'running' : '';
+            return (
+              <div key={cwd} className="dproj">
+                <div className="dproj-h">
+                  <button className="dproj-btn" onClick={() => toggle(cwd, o)} aria-expanded={o} title={cwd}>
+                    <Mono cwd={cwd} size={22} /><b>{project(cwd)}</b>
+                    <span className={`chev ${o ? 'open' : ''}`}><Icon n="chev" /></span>
+                  </button>
+                  {busy && !o && <span className={`dot ${busy}`} />}
+                  <button className="dadd" onClick={() => { closeSession(); setView({ kind: 'new', cwd }); }} title={`在 ${project(cwd)} 新开会话`} aria-label={`在 ${project(cwd)} 新开会话`}><Icon n="plus" /></button>
+                </div>
+                {o && <div className="dthread">
+                  {items.map(s => (
+                    <button key={s.id} className={`dsess ${s.id === openSid && view.kind === 'chat' ? 'sel' : ''}`} onClick={() => go(s.id)} title={`${s.preview}\n${ago(s.updated)}`}>
+                      <span className="t">{s.title || '未命名会话'}</span>
+                      {s.state === 'running' ? <span className="spin" /> : s.state === 'waiting' ? <span className="dot waiting" /> : null}
+                    </button>
+                  ))}
+                </div>}
               </div>
-              {o && items.map(s => (
-                <button key={s.id} className={`dsess ${s.id === openSid && view.kind === 'chat' ? 'sel' : ''}`} onClick={() => go(s.id)} title={s.preview}>
-                  {s.state === 'running' ? <span className="spin" /> : s.state === 'waiting' ? <span className="dot waiting" /> : <span className="dot-gap" />}
-                  <span className="t">{s.title || '未命名会话'}</span>
-                  <span className="d">{ago(s.updated)}</span>
-                </button>
-              ))}
-            </div>
-          );
-        })}
-        {groups.length === 0 && <div className="dempty-s">{q ? '没有找到' : '还没有会话'}</div>}
-      </div>
-      {session && (
-        <button className="dquota" onClick={() => { closeSession(); setView({ kind: 'use' }); }} title="查看额度">
-          <div className="dq-l"><span>5 小时额度</span><b className="num" style={{ color: level(session.percent) }}>{session.percent}%</b></div>
-          <div className="bar"><i style={{ width: `${session.percent}%`, background: level(session.percent) === 'var(--label)' ? 'var(--accent)' : level(session.percent) }} /></div>
-          <small>{until(session.resets_at)}{weekly ? ` · 本周 ${weekly.percent}%` : ''}</small>
-        </button>
-      )}
-    </aside>
+            );
+          })}
+          {groups.length === 0 && <div className="dempty-s">{q ? '没有找到' : '还没有会话'}</div>}
+        </div>
+        {five && (
+          <button className="dquota" onClick={() => to('use')} title={`5 小时额度 ${five.percent}%${until(five.resets_at) ? `，${until(five.resets_at)}` : ''}${week ? `；本周 ${week.percent}%` : ''}`}>
+            <span className="m"><Ring p={five.percent} size={30} stroke={3} label /><span>5 小时</span></span>
+            {week && <span className="m"><Ring p={week.percent} size={30} stroke={3} label /><span>本周</span></span>}
+          </button>
+        )}
+      </aside>
+    </div>
   );
 }
 
@@ -105,6 +119,7 @@ function DChat({ sid, onContext }: { sid: string; onContext: () => void }) {
   const items = useMemo(() => toItems(open?.sid === sid ? open.msgs : []), [open, sid]);
   const scroller = useRef<HTMLDivElement>(null);
   const stick = useRef(true);
+  const older = useOlder(scroller, sid);
   useLayoutEffect(() => {
     const el = scroller.current;
     if (el && stick.current) el.scrollTop = el.scrollHeight;
@@ -122,8 +137,9 @@ function DChat({ sid, onContext }: { sid: string; onContext: () => void }) {
         </button>
         </div>
       </header>
-      <div className="dscroll" ref={scroller} onScroll={e => { const el = e.currentTarget; stick.current = el.scrollHeight - el.scrollTop - el.clientHeight < 80; }}>
+      <div className="dscroll" ref={scroller} onScroll={e => { const el = e.currentTarget; stick.current = el.scrollHeight - el.scrollTop - el.clientHeight < 80; older.onScroll(el); }}>
         <div className="dcol msgs">
+          {older.top}
           {open?.loading && items.length === 0 && <div className="m-now"><div className="spin" />正在读取对话…</div>}
           <Transcript items={items} running={s.state === 'running'} />
           {s.state === 'running' && <div className="m-now"><div className="spin" />Claude 正在干活…</div>}
@@ -267,7 +283,7 @@ export function Desktop({ onContext }: { onContext: (sid: string) => void }) {
   const openChat = (sid: string) => { openSession(sid); setView({ kind: 'chat' }); };
   return (
     <>
-      <Side view={view} setView={setView} onContext={onContext} />
+      <Side view={view} setView={setView} />
       {showChat ? <DChat key={open.sid} sid={open.sid} onContext={() => onContext(open.sid)} />
         : view.kind === 'new' ? <DNew cwd={view.cwd} onCreated={openChat} />
         : view.kind === 'use' ? <DUse onContext={onContext} />

@@ -24,7 +24,8 @@ type State = {
   conn: 'connecting' | 'open' | 'closed';
   sessions: Record<string, Summary>;
   root: string;
-  open: { sid: string; msgs: Raw[]; loading: boolean } | null;
+  /** 打开的会话。`start`：前面还有几条没拿（往上翻时再取）；`older`：正在取更早的 */
+  open: { sid: string; msgs: Raw[]; loading: boolean; start: number; older?: boolean } | null;
   usage: { limits: Limit[]; at: number } | null;
   usageErr: string | null;
   context: Record<string, any>;
@@ -73,7 +74,7 @@ export function connect() {
     retry = 0;
     set({ conn: 'open' });
     const o = state.open;
-    if (o) send({ op: 'open', sid: o.sid });
+    if (o) requestOpen(o.sid);
   };
   sock.onmessage = e => { try { onEvent(JSON.parse(e.data)); } catch { /* 忽略坏消息 */ } };
   sock.onclose = () => {
@@ -93,6 +94,22 @@ window.addEventListener('online', () => { retry = 0; connect(); });
 
 function send(cmd: Record<string, unknown>) {
   if (ws?.readyState === WebSocket.OPEN) ws.send(JSON.stringify(cmd));
+}
+
+// ---------- 打开过的会话留在内存里：再进来先显示，再只拿新增的 ----------
+// 序号只在 agent 的一次运行里稳定，所以带上 epoch；agent 重启过，电脑会整段重发
+const CACHE_MAX = 12;
+const cache = new Map<string, { epoch: number; msgs: Raw[]; start: number }>();
+function remember(sid: string, epoch: number | undefined, msgs: Raw[], start: number) {
+  if (epoch == null) return;
+  cache.delete(sid);
+  cache.set(sid, { epoch, msgs, start });
+  while (cache.size > CACHE_MAX) cache.delete(cache.keys().next().value!);
+}
+const lastSeq = (msgs: Raw[]): number => (msgs.length ? msgs[msgs.length - 1]._seq ?? 0 : 0);
+function requestOpen(sid: string, full = false) {
+  const c = full ? undefined : cache.get(sid);
+  send(c ? { op: 'open', sid, since: lastSeq(c.msgs), epoch: c.epoch } : { op: 'open', sid });
 }
 
 /** 发指令并等回执（`sent`、`context`、`usage`、`dirs`，或 `error`） */
@@ -129,25 +146,48 @@ function onEvent(ev: any) {
     case 'session':
       set(s => ({ sessions: { ...s.sessions, [ev.session.id]: ev.session } }));
       break;
-    case 'history':
+    case 'history': {
+      const c = cache.get(ev.sid);
+      let msgs: Raw[] = ev.msgs;
+      let start: number = ev.start ?? 0;
+      if (ev.since > 0) {
+        if (!c || c.epoch !== ev.epoch) { requestOpen(ev.sid, true); break; } // 手里没有前面那段：整段重拿
+        msgs = [...c.msgs.filter(m => (m._seq ?? 0) <= ev.since), ...ev.msgs];
+        start = c.start;
+      }
+      remember(ev.sid, ev.epoch, msgs, start);
       set(s => ({
-        open: s.open?.sid === ev.sid ? { sid: ev.sid, msgs: ev.msgs, loading: false } : s.open,
+        open: s.open?.sid === ev.sid ? { sid: ev.sid, msgs, loading: false, start } : s.open,
         sessions: { ...s.sessions, [ev.sid]: ev.session },
       }));
       break;
+    }
+    case 'older': {
+      const c = cache.get(ev.sid);
+      const o = state.open;
+      if (!o || o.sid !== ev.sid) break;
+      if (!c || c.epoch !== ev.epoch) { requestOpen(ev.sid, true); break; }
+      const first = o.msgs[0]?._seq ?? Infinity;
+      const msgs = [...(ev.msgs as Raw[]).filter(m => (m._seq ?? 0) < first), ...o.msgs];
+      remember(ev.sid, ev.epoch, msgs, ev.start);
+      set({ open: { ...o, msgs, start: ev.start, older: false } });
+      break;
+    }
     case 'msg':
       set(s => {
         const o = s.open;
         if (!o || o.sid !== ev.sid) return {};
-        const last = o.msgs.length ? o.msgs[o.msgs.length - 1]._seq ?? 0 : 0;
+        const last = lastSeq(o.msgs);
         if (ev.m._seq <= last) return {};
-        if (ev.m._seq > last + 1) { send({ op: 'open', sid: ev.sid }); return {}; } // 漏了消息，整段重拿
-        return { open: { ...o, msgs: [...o.msgs, ev.m] } };
+        if (ev.m._seq > last + 1) { requestOpen(ev.sid); return {}; } // 漏了消息：把缺的补上
+        const msgs = [...o.msgs, ev.m];
+        remember(ev.sid, cache.get(ev.sid)?.epoch, msgs, o.start);
+        return { open: { ...o, msgs } };
       });
       break;
     case 'resync':
       send({ op: 'snapshot' });
-      if (state.open) send({ op: 'open', sid: state.open.sid });
+      if (state.open) requestOpen(state.open.sid);
       break;
     case 'rate':
       // 额度状态变了：顺手刷新一次
@@ -166,6 +206,7 @@ function onEvent(ev: any) {
       set({ dirs: ev.dirs, root: ev.root });
       break;
     case 'error':
+      if (ev.op === 'older' && state.open?.older) set({ open: { ...state.open, older: false } });
       if (ev.nonce == null) toast(ev.msg);
       break;
   }
@@ -173,8 +214,18 @@ function onEvent(ev: any) {
 
 // ---------- 指令 ----------
 export function openSession(sid: string) {
-  set(s => ({ open: { sid, msgs: s.open?.sid === sid ? s.open.msgs : [], loading: true } }));
-  send({ op: 'open', sid });
+  const c = cache.get(sid);
+  const keep = state.open?.sid === sid ? state.open : null;
+  set({ open: { sid, msgs: c?.msgs ?? keep?.msgs ?? [], start: c?.start ?? keep?.start ?? 0, loading: true } });
+  requestOpen(sid);
+}
+/** 往上翻到顶：取更早的一页 */
+export function loadOlder(sid: string) {
+  const o = state.open;
+  const c = cache.get(sid);
+  if (!o || o.sid !== sid || o.older || o.start <= 0 || !c || !o.msgs.length) return;
+  set({ open: { ...o, older: true } });
+  send({ op: 'older', sid, before: o.msgs[0]._seq, epoch: c.epoch });
 }
 export function closeSession() {
   set({ open: null });

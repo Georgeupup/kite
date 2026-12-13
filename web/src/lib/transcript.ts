@@ -7,7 +7,9 @@ export type Raw = Record<string, any>;
 export type Item =
   | { k: 'user'; id: string; text: string; images: number; imgs: string[] }
   | { k: 'ai'; id: string; text: string }
-  | { k: 'tool'; id: string; name: string; title: string; status: 'run' | 'ok' | 'err'; output: string; diff?: string[][]; imgs: string[] }
+  /** 有内容的思考块（多是 Claude 写给你看的进度说明，比如“原因已找到，我正在修复……”）；空的不显示 */
+  | { k: 'think'; id: string; text: string }
+  | { k: 'tool'; id: string; name: string; title: string; detail: string; status: 'run' | 'ok' | 'err'; output: string; diff?: string[][]; imgs: string[] }
   | { k: 'ask'; id: string; requestId: string; tool: string; input: any; resolved: 'allow' | 'deny' | null }
   | { k: 'note'; id: string; text: string };
 
@@ -16,6 +18,20 @@ const firstLine = (s: unknown, n = 60) => {
   const l = String(s ?? '').split('\n')[0].trim();
   return l.length > n ? l.slice(0, n) + '…' : l;
 };
+
+/** 工具的对象：命令第一行、文件名、搜索词……没有就是空 */
+export function toolDetail(name: string, input: any = {}): string {
+  switch (name) {
+    case 'Bash': return firstLine(input.command, 200);
+    case 'Read': case 'Edit': case 'MultiEdit': case 'Write': return base(input.file_path);
+    case 'NotebookEdit': return base(input.notebook_path);
+    case 'Grep': case 'Glob': return firstLine(input.pattern, 80);
+    case 'WebFetch': try { return new URL(input.url).host; } catch { return ''; }
+    case 'WebSearch': return firstLine(input.query, 80);
+    case 'Task': case 'Agent': return firstLine(input.description, 80);
+    default: return '';
+  }
+}
 
 export function toolTitle(name: string, input: any = {}): string {
   switch (name) {
@@ -48,12 +64,15 @@ function editDiff(input: any): string[][] | undefined {
   return [...lines(input.old_string, '-'), ...lines(input.new_string, '+')].slice(0, 40);
 }
 
-/** 内容块里的图片 → 能直接放进 <img> 的 data URL（会话记录和实时消息里都是 base64） */
+/** 内容块里的图片 → 能直接放进 <img> 的地址。电脑发来的是 /img/... 地址（用到时才下载）；自己刚发的还是 base64 */
 export function imagesOf(content: unknown): string[] {
   if (!Array.isArray(content)) return [];
-  return content
-    .filter(c => c?.type === 'image' && c.source?.type === 'base64' && c.source.data)
-    .map(c => `data:${c.source.media_type || 'image/png'};base64,${c.source.data}`);
+  return content.flatMap(c => {
+    if (c?.type !== 'image') return [];
+    if (c.source?.type === 'url' && c.source.url) return [c.source.url];
+    if (c.source?.type === 'base64' && c.source.data) return [`data:${c.source.media_type || 'image/png'};base64,${c.source.data}`];
+    return [];
+  });
 }
 
 function userText(content: unknown): { text: string; images: number; imgs: string[] } {
@@ -78,14 +97,17 @@ export function toItems(msgs: Raw[]): Item[] {
     const content = m.message?.content;
     if (m.type === 'assistant' && Array.isArray(content)) {
       content.forEach((c: any, j: number) => {
+        if (c.type === 'thinking' && typeof c.thinking === 'string' && c.thinking.trim()) out.push({ k: 'think', id: `${id}.${j}`, text: c.thinking.trim() });
         if (c.type === 'text' && c.text?.trim()) out.push({ k: 'ai', id: `${id}.${j}`, text: c.text });
         if (c.type === 'tool_use') {
-          const t = { k: 'tool' as const, id: c.id ?? `${id}.${j}`, name: c.name, title: toolTitle(c.name, c.input), status: 'run' as const, output: '', imgs: [] as string[], diff: c.name === 'Edit' ? editDiff(c.input) : undefined };
+          const t = { k: 'tool' as const, id: c.id ?? `${id}.${j}`, name: c.name, title: toolTitle(c.name, c.input), detail: toolDetail(c.name, c.input), status: 'run' as const, output: '', imgs: [] as string[], diff: c.name === 'Edit' ? editDiff(c.input) : undefined };
           tools.set(t.id, t);
           out.push(t);
         }
       });
     } else if (m.type === 'user') {
+      // claude 自己插入的消息（技能正文等）：实时流里标 isSynthetic，对话记录里标 isMeta
+      if (m.isSynthetic || m.isMeta) return;
       if (Array.isArray(content) && content.some((c: any) => c?.type === 'tool_result')) {
         for (const c of content) {
           const t = c?.type === 'tool_result' && tools.get(c.tool_use_id);
@@ -156,5 +178,44 @@ export function stepSummary(steps: Item[]): string {
     count.set(v, (count.get(v) ?? 0) + 1);
   }
   const parts = [...count.entries()].sort((a, b) => b[1] - a[1]).slice(0, 3).map(([v, n]) => (n > 1 ? `${v} ${n}` : v));
-  return `${steps.length} 步${parts.length ? ' · ' + parts.join('、') : ''}`;
+  return `${steps.filter(s => s.k !== 'think').length} 步${parts.length ? ' · ' + parts.join('、') : ''}`;
+}
+
+// ---------- 连续的工具调用合成一组：“读取 2 个文件 · 运行 3 条命令” ----------
+type Tool = Extract<Item, { k: 'tool' }>;
+export type Group = { k: 'group'; id: string; tools: Tool[] };
+export type Step = Exclude<Item, Tool> | Tool | Group;
+
+/** 连续两个以上的工具调用合成一组；中间夹着说的话、思考、审批就断开 */
+export function groupSteps(steps: Item[]): Step[] {
+  const out: Step[] = [];
+  let run: Tool[] = [];
+  const flush = () => {
+    if (run.length === 1) out.push(run[0]);
+    else if (run.length > 1) out.push({ k: 'group', id: run[0].id, tools: run });
+    run = [];
+  };
+  for (const s of steps) {
+    if (s.k === 'tool') run.push(s);
+    else { flush(); out.push(s); }
+  }
+  flush();
+  return out;
+}
+
+const UNIT: Record<string, [string, string]> = {
+  Bash: ['运行', '条命令'], Read: ['读取', '个文件'], Edit: ['编辑', '个文件'], MultiEdit: ['编辑', '个文件'], NotebookEdit: ['编辑', '个文件'],
+  Write: ['写入', '个文件'], Grep: ['搜索', '次'], Glob: ['查找', '次'], WebFetch: ['打开', '个网页'], WebSearch: ['搜索网页', '次'],
+  Task: ['运行', '个子任务'], Agent: ['运行', '个子任务'],
+};
+
+/** “读取 2 个文件 · 运行 3 条命令”，按第一次出现的顺序 */
+export function groupLabel(tools: Tool[]): string {
+  const count = new Map<string, number>();
+  for (const t of tools) {
+    const [verb, unit] = UNIT[t.name] ?? [t.name.startsWith('mcp__') ? '调用工具' : t.name, '次'];
+    const key = `${verb}\u0000${unit}`;
+    count.set(key, (count.get(key) ?? 0) + 1);
+  }
+  return [...count.entries()].map(([k, n]) => { const [verb, unit] = k.split('\u0000'); return `${verb} ${n} ${unit}`; }).join(' · ');
 }

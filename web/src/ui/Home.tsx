@@ -1,7 +1,7 @@
 // 首页三页：待处理（直接批准、回答）/ 会话 / 用量，底部是悬浮的玻璃胶囊标签栏
 import { useMemo, useState } from 'react';
 import { useStore, type Limit, type Summary } from '../lib/store';
-import { ago, kTok, level, pct, project, until } from '../lib/format';
+import { ago, kTok, level, levelText, pct, project, until } from '../lib/format';
 import { AskBody } from './Ask';
 import { LimitBanner } from './Limit';
 import { Edges, Icon, Mono, Ring } from './bits';
@@ -20,7 +20,7 @@ export function limitLabel(l: Limit): string {
 export function QuotaMeters({ limits }: { limits: Limit[] }) {
   return <>{limits.map(l => (
     <div className="meter" key={l.kind + (l.scope?.model?.display_name ?? '')}>
-      <div className="meter-l1"><b>{limitLabel(l)}</b><span className="num" style={{ color: level(l.percent) }}>{l.percent}%</span></div>
+      <div className="meter-l1"><b>{limitLabel(l)}</b><span className="num" style={{ color: levelText(l.percent) }}>{l.percent}%</span></div>
       <div className="bar"><i style={{ width: `${l.percent}%`, background: l.percent >= 75 ? level(l.percent) : 'var(--accent)' }} /></div>
       <small>{until(l.resets_at)}</small>
     </div>

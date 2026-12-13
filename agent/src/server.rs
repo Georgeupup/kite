@@ -53,7 +53,9 @@ pub fn router(app: App, web: &Path) -> Router {
     let files = ServeDir::new(web).not_found_service(ServeFile::new(web.join("index.html")));
     Router::new()
         .route("/ws", get(ws))
+        .route("/img/{epoch}/{sid}/{seq}/{n}", get(img))
         .fallback_service(files)
+        .layer(middleware::from_fn(cache_headers))
         .layer(middleware::from_fn_with_state(app.clone(), guard))
         .with_state(app)
 }
@@ -84,6 +86,31 @@ async fn guard(State(app): State<App>, ConnectInfo(peer): ConnectInfo<SocketAddr
         return r;
     }
     (StatusCode::UNAUTHORIZED, [(header::CONTENT_TYPE, "text/plain; charset=utf-8")], "请用 kite-agent 启动时打印的链接打开（带 ?k=…）").into_response()
+}
+
+/// 网页文件的缓存。`/assets/` 下的文件名带内容哈希，内容变了名字就变，让浏览器缓存一年、不再回来确认
+/// （每次确认都要跨太平洋走一个来回）；页面本身和图标每次都确认一下，新版本能马上拿到。
+/// 只给成功的响应加：没登录时的 401 不能被缓存住。在 `guard` 里面一层，401 根本不经过这里
+async fn cache_headers(req: Request, next: Next) -> Response {
+    let assets = req.uri().path().starts_with("/assets/");
+    let mut r = next.run(req).await;
+    if r.status() != StatusCode::OK || r.headers().contains_key(header::CACHE_CONTROL) {
+        return r;
+    }
+    let v = if assets { "private, max-age=31536000, immutable" } else { "no-cache" };
+    r.headers_mut().insert(header::CACHE_CONTROL, header::HeaderValue::from_static(v));
+    r
+}
+
+/// 对话里的图片。地址带着 agent 这次运行的代号，内容不会变，让浏览器一直缓存
+async fn img(State(app): State<App>, axum::extract::Path((epoch, sid, seq, n)): axum::extract::Path<(u64, String, usize, usize)>) -> Response {
+    if epoch != crate::slim::epoch() {
+        return StatusCode::NOT_FOUND.into_response();
+    }
+    match app.hub.image(&sid, seq, n) {
+        Some((kind, bytes)) => ([(header::CONTENT_TYPE, kind), (header::CACHE_CONTROL, "private, max-age=31536000, immutable".to_string())], bytes).into_response(),
+        None => StatusCode::NOT_FOUND.into_response(),
+    }
 }
 
 async fn ws(State(app): State<App>, up: WebSocketUpgrade) -> Response {
@@ -145,7 +172,8 @@ async fn handle(hub: &Arc<Hub>, cmd: &Value) -> Result<Value> {
     let sid = str_of(cmd, "sid");
     Ok(match cmd["op"].as_str().unwrap_or_default() {
         "snapshot" => hub.snapshot(),
-        "open" => hub.open(&sid)?,
+        "open" => hub.open(&sid, cmd["since"].as_u64(), cmd["epoch"].as_u64())?,
+        "older" => hub.older(&sid, cmd["before"].as_u64().unwrap_or(0), cmd["epoch"].as_u64().unwrap_or(0))?,
         "send" => {
             let images = cmd["images"].as_array().cloned().unwrap_or_default();
             let id = hub

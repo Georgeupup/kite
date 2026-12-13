@@ -4,6 +4,7 @@ mod claude;
 mod history;
 mod hub;
 mod server;
+mod slim;
 mod usage;
 
 use std::net::SocketAddr;

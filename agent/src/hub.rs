@@ -19,6 +19,7 @@ use tokio::sync::broadcast;
 
 use crate::claude::{ClaudeProc, Incoming, SpawnOpts};
 use crate::history::{self, Meta};
+use crate::slim;
 use crate::usage::Usage;
 
 pub struct Config {
@@ -118,6 +119,9 @@ fn check_effort(e: &str) -> Result<Option<String>> {
         e => bail!("不支持的思考强度：{e}"),
     }
 }
+
+/// 打开会话时先发最后这么多条，往上翻一次再取这么多
+pub const PAGE: usize = 200;
 
 /// 额度恢复后自动发的那句话
 pub const CONTINUE_TEXT: &str = "额度已经恢复了，请接着刚才没完成的任务继续。";
@@ -234,7 +238,7 @@ impl Sess {
         self.log.push(m.clone());
         self.updated = now();
         self.last_active = Instant::now();
-        json!({ "t": "msg", "sid": self.id, "m": m })
+        json!({ "t": "msg", "sid": self.id, "m": slim::slim(&m, &self.id) })
     }
 }
 
@@ -392,7 +396,9 @@ impl Hub {
     }
 
     /// 打开一个会话：返回到目前为止的全部消息
-    pub fn open(&self, sid: &str) -> Result<Value> {
+    /// 打开会话，发回对话记录（瘦身过的）。网页手里已经有同一次运行（`epoch` 相同）的前 `since` 条时，只发后面的；
+    /// 否则只发最后 [`PAGE`] 条（`start` = 前面还有几条），更早的往上翻时用 [`Hub::older`] 取
+    pub fn open(&self, sid: &str, since: Option<u64>, epoch: Option<u64>) -> Result<Value> {
         let mut st = lock(&self.st);
         self.ensure(&mut st, sid)?;
         let s = st.sessions.get_mut(sid).unwrap();
@@ -411,7 +417,35 @@ impl Hub {
                 s.log = old;
             }
         }
-        Ok(json!({ "t": "history", "sid": sid, "msgs": s.log, "session": s.summary() }))
+        let len = s.log.len();
+        // 网页手里那段接得上、缺得也不多：只补后面的
+        let delta = match (since, epoch) {
+            (Some(n), Some(e)) if e == slim::epoch() && n > 0 && (n as usize) <= len && len - n as usize <= PAGE => Some(n as usize),
+            _ => None,
+        };
+        let from = delta.unwrap_or(len.saturating_sub(PAGE));
+        let msgs: Vec<Value> = s.log[from..].iter().map(|m| slim::slim(m, sid)).collect();
+        Ok(json!({ "t": "history", "sid": sid, "msgs": msgs, "since": delta.unwrap_or(0), "start": from, "epoch": slim::epoch(), "session": s.summary() }))
+    }
+
+    /// 往上翻：序号 `before` 之前的 [`PAGE`] 条。`epoch` 对不上（agent 重启过）就让网页整段重拿
+    pub fn older(&self, sid: &str, before: u64, epoch: u64) -> Result<Value> {
+        if epoch != slim::epoch() {
+            return self.open(sid, None, None);
+        }
+        let st = lock(&self.st);
+        let s = st.sessions.get(sid).ok_or_else(|| anyhow!("没有这个会话"))?;
+        let end = (before.saturating_sub(1) as usize).min(s.log.len());
+        let start = end.saturating_sub(PAGE);
+        let msgs: Vec<Value> = s.log[start..end].iter().map(|m| slim::slim(m, sid)).collect();
+        Ok(json!({ "t": "older", "sid": sid, "msgs": msgs, "start": start, "epoch": slim::epoch() }))
+    }
+
+    /// 对话里的一张图片（网页按 `/img/...` 地址来取）
+    pub fn image(&self, sid: &str, seq: usize, n: usize) -> Option<(String, Vec<u8>)> {
+        let st = lock(&self.st);
+        let m = st.sessions.get(sid)?.log.get(seq.checked_sub(1)?)?;
+        slim::image(m, n)
     }
 
     /// 确保内存里有这个会话（从磁盘上的记录建一个）
@@ -603,7 +637,8 @@ impl Hub {
                         self.emit(ev);
                         self.emit_summary(s);
                     }
-                    "user" if main => {
+                    // isSynthetic：claude 自己塞进对话的"用户消息"（技能正文、斜杠命令展开、hook 补充的上下文），不是你发的，不存也不转发
+                    "user" if main && m["isSynthetic"] != true && m["isMeta"] != true => {
                         let ev = s.push(m);
                         self.emit(ev);
                     }
@@ -1109,6 +1144,39 @@ mod tests {
         let mut s = Sess::new("b".into(), "/w".into(), "t".into(), true, true);
         s.apply(&st.saved.last);
         assert_eq!((s.model_choice.as_deref(), s.mode.as_str(), s.effort.as_deref()), (Some("opus"), "acceptEdits", Some("high")));
+    }
+
+    #[test]
+    fn open_sends_the_last_page_and_older_pages_on_demand() {
+        let dir = tempfile::tempdir().unwrap();
+        let rt = tokio::runtime::Runtime::new().unwrap();
+        let _g = rt.enter();
+        let hub = Hub::new(Config { claude: "claude".into(), root: dir.path().into(), projects: dir.path().join("p"), idle: Duration::from_secs(60), model: None, data: dir.path().join("d") });
+        {
+            let mut st = lock(&hub.st);
+            let mut s = Sess::new("s1".into(), "/w".into(), String::new(), false, true);
+            for i in 0..(PAGE + 50) {
+                s.push(json!({ "type": "user", "message": { "role": "user", "content": format!("第 {i} 条") } }));
+            }
+            st.sessions.insert("s1".into(), s);
+        }
+        let h = hub.open("s1", None, None).unwrap();
+        assert_eq!(h["start"], 50);
+        assert_eq!(h["msgs"].as_array().unwrap().len(), PAGE);
+        assert_eq!(h["msgs"][0]["_seq"], 51);
+        // 往上翻：拿到前面剩下的 50 条
+        let o = hub.older("s1", 51, slim::epoch()).unwrap();
+        assert_eq!(o["start"], 0);
+        assert_eq!(o["msgs"].as_array().unwrap().len(), 50);
+        assert_eq!(o["msgs"][49]["_seq"], 50);
+        // 手里已经有到 240 条：只补后面 10 条
+        let d = hub.open("s1", Some(240), Some(slim::epoch())).unwrap();
+        assert_eq!(d["since"], 240);
+        assert_eq!(d["msgs"].as_array().unwrap().len(), 10);
+        // agent 重启过（epoch 不同）：从最后一页重来
+        let r = hub.open("s1", Some(240), Some(1)).unwrap();
+        assert_eq!(r["since"], 0);
+        assert_eq!(r["start"], 50);
     }
 
     #[test]

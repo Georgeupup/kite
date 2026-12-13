@@ -62,7 +62,7 @@ export function ContextSheet({ sid, onClose, onNew }: { sid: string; onClose: ()
       ) : (
         <div className="muted">{s.live ? '正在读取明细…' : '会话没在运行，显示的是最后一次的用量。发一条消息后可以看到明细。'}</div>
       )}
-      {p >= 75 && <div className="why" style={{ color: 'var(--orange)' }}>快满了。可以压缩上下文，或者新开一个对话。</div>}
+      {p >= 75 && <div className="why" style={{ color: 'var(--orange-text)' }}>快满了。可以压缩上下文，或者新开一个对话。</div>}
       <div className="two">
         <button className="btn sec" onClick={() => { onClose(); onNew(s.cwd); }}>新开对话</button>
         <button className="btn pri" onClick={async () => {
