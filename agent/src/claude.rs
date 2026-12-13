@@ -78,6 +78,11 @@ pub struct ClaudeProc {
     kill: Mutex<Option<oneshot::Sender<()>>>,
 }
 
+fn running_as_root() -> bool {
+    use std::os::unix::fs::MetadataExt;
+    std::fs::metadata("/proc/self").map(|m| m.uid() == 0).unwrap_or(false)
+}
+
 fn lock<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
     m.lock().unwrap_or_else(|e| e.into_inner())
 }
@@ -88,7 +93,13 @@ impl ClaudeProc {
     }
 
     pub fn spawn_with(opts: &SpawnOpts, extra: &[&str]) -> Result<(Arc<Self>, mpsc::Receiver<Incoming>)> {
-        let mut child = Command::new(&opts.program)
+        let mut cmd = Command::new(&opts.program);
+        // 容器里以 root 运行时，新版 claude 会拒绝 --allow-dangerously-skip-permissions；
+        // IS_SANDBOX=1 是官方给容器/沙箱环境的放行开关（looklook 也是这么做的）
+        if running_as_root() {
+            cmd.env("IS_SANDBOX", "1");
+        }
+        let mut child = cmd
             .args(opts.args())
             .args(extra)
             .current_dir(&opts.cwd)
