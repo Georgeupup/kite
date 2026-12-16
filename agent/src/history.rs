@@ -21,15 +21,18 @@ pub struct Meta {
     pub cwd: String,
     pub title: String,
     pub preview: String,
-    /// 最后修改时间，Unix 毫秒
+    /// 最后一次聊天（主线上最后一条 user / assistant 消息）的时间，Unix 毫秒；
+    /// 找不到时退回文件修改时间。不能直接用修改时间：claude 会往不活跃的旧会话末尾补 `cost-state` 之类的行
     pub updated: u64,
+    /// 上下文已用多少 token（主线上最后一条回复的用量；读不到就是 None）
+    pub ctx: Option<u64>,
+    /// 最后回复用的模型（如 claude-opus-5-5）
+    pub model: Option<String>,
 }
 
+/// 对话记录目录。所有账号共用这一个（见 accounts.rs）
 pub fn projects_dir() -> PathBuf {
-    let base = std::env::var_os("CLAUDE_CONFIG_DIR")
-        .map(PathBuf::from)
-        .unwrap_or_else(|| PathBuf::from(std::env::var_os("HOME").unwrap_or_default()).join(".claude"));
-    base.join("projects")
+    crate::accounts::main_dir().join("projects")
 }
 
 pub fn millis(t: SystemTime) -> u64 {
@@ -53,10 +56,18 @@ pub fn list(dir: &Path, max_age: Duration, limit: usize) -> Vec<Meta> {
         }
     }
     files.sort_by(|a, b| b.0.cmp(&a.0));
-    files.into_iter().take(limit).filter_map(|(m, p)| meta(&p, millis(m))).collect()
+    let mut out: Vec<Meta> = files.into_iter().take(limit).filter_map(|(m, p)| meta(&p, millis(m))).collect();
+    out.sort_by(|a, b| b.updated.cmp(&a.updated));
+    out
 }
 
-fn meta(path: &Path, updated: u64) -> Option<Meta> {
+/// 单个会话的列表信息（不在最近列表里的旧会话被打开时用）
+pub fn read_meta(path: &Path) -> Option<Meta> {
+    let m = std::fs::metadata(path).and_then(|m| m.modified()).ok()?;
+    meta(path, millis(m))
+}
+
+fn meta(path: &Path, mtime: u64) -> Option<Meta> {
     let id = path.file_stem()?.to_str()?.to_string();
     let mut f = File::open(path).ok()?;
     let len = f.metadata().ok()?.len();
@@ -80,13 +91,28 @@ fn meta(path: &Path, updated: u64) -> Option<Meta> {
     }
     let mut title = String::new();
     let mut preview = String::new();
+    let mut last_at = None;
+    let mut ctx = None;
+    let mut model = None;
     for v in lines(&tail) {
+        if v["type"] == "system" && v["subtype"] == "compact_boundary" {
+            ctx = None; // 压缩过了，前面的用量不算数
+        }
+        if is_main(&v) && (v["type"] == "user" || v["type"] == "assistant") && v["isMeta"] != true {
+            last_at = ts_millis(&v).or(last_at);
+        }
         if v["type"] == "ai-title" {
             if let Some(t) = v["aiTitle"].as_str() {
                 title = t.to_string();
             }
         }
         if is_main(&v) && v["type"] == "assistant" {
+            if let Some(n) = context_tokens(&v) {
+                ctx = Some(n);
+            }
+            if let Some(m) = real_model(&v) {
+                model = Some(m);
+            }
             let t = assistant_text(&v["message"]["content"]);
             if !t.is_empty() {
                 preview = t;
@@ -99,16 +125,110 @@ fn meta(path: &Path, updated: u64) -> Option<Meta> {
     if title.is_empty() {
         title = clip(&first, 40);
     }
-    Some(Meta { id, cwd, title, preview: clip(&preview, 120), updated })
+    Some(Meta { id, cwd, title, preview: clip(&preview, 120), updated: last_at.unwrap_or(mtime), ctx, model })
+}
+
+/// 一条回复发出时上下文有多长：输入 + 缓存写入 + 缓存读取。claude 自己补的 `<synthetic>` 消息不算
+pub fn context_tokens(m: &Value) -> Option<u64> {
+    let u = &m["message"]["usage"];
+    if m["message"]["model"] == "<synthetic>" || u.is_null() {
+        return None;
+    }
+    let n = |k: &str| u[k].as_u64().unwrap_or(0);
+    Some(n("input_tokens") + n("cache_creation_input_tokens") + n("cache_read_input_tokens")).filter(|t| *t > 0)
+}
+
+/// 回复用的实际模型（`<synthetic>` 这类不算）
+pub fn real_model(m: &Value) -> Option<String> {
+    m["message"]["model"].as_str().filter(|x| !x.is_empty() && !x.starts_with('<')).map(String::from)
+}
+
+/// 一段消息里最后的上下文用量和模型
+pub fn last_usage(msgs: &[Value]) -> (Option<u64>, Option<String>) {
+    let last = msgs.iter().rev().filter(|m| m["type"] == "assistant").find(|m| context_tokens(m).is_some());
+    (last.and_then(context_tokens), last.and_then(real_model))
+}
+
+/// 记录里一行的 `timestamp`（如 `2026-12-16T07:48:23.123Z`）换成 Unix 毫秒。只认 UTC（claude 写的都是 Z 结尾）
+pub fn ts_millis(v: &Value) -> Option<u64> {
+    let t = v["timestamp"].as_str()?.strip_suffix('Z')?;
+    let (date, time) = t.split_once('T')?;
+    let mut d = date.splitn(3, '-').map(|x| x.parse::<i64>().ok());
+    let (y, mo, day) = (d.next()??, d.next()??, d.next()??);
+    let (hms, frac) = time.split_once('.').unwrap_or((time, "0"));
+    let mut h = hms.splitn(3, ':').map(|x| x.parse::<i64>().ok());
+    let (hh, mi, ss) = (h.next()??, h.next()??, h.next()??);
+    let ms: i64 = format!("{frac:0<3}")[..3].parse().ok()?;
+    if !(1..=12).contains(&mo) || !(1..=31).contains(&day) || hh > 23 || mi > 59 || ss > 60 {
+        return None;
+    }
+    // 公历日期 → 距 1970-01-01 的天数（Howard Hinnant 的 days_from_civil）
+    let y = if mo <= 2 { y - 1 } else { y };
+    let era = y.div_euclid(400);
+    let yoe = y - era * 400;
+    let doy = (153 * ((mo + 9) % 12) + 2) / 5 + day - 1;
+    let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
+    let days = era * 146097 + doe - 719468;
+    u64::try_from(((days * 24 + hh) * 60 + mi) * 60 * 1000 + ss * 1000 + ms).ok()
 }
 
 /// 按 ID 找会话文件。
 pub fn find(dir: &Path, id: &str) -> Option<PathBuf> {
-    if id.is_empty() || !id.chars().all(|c| c.is_ascii_hexdigit() || c == '-') {
+    if !valid_id(id) {
         return None;
     }
     let name = format!("{id}.jsonl");
     std::fs::read_dir(dir).ok()?.flatten().map(|p| p.path().join(&name)).find(|p| p.is_file())
+}
+
+/// 工作目录是 `cwd` 的全部会话（不限时间）：(会话 ID, 记录文件)。
+/// 按记录里的 cwd 认，不按目录名猜（目录名把非字母数字都换成了 `-`，不同路径可能撞在一起）。
+pub fn sessions_in(dir: &Path, cwd: &str) -> Vec<(String, PathBuf)> {
+    let mut out = Vec::new();
+    for proj in std::fs::read_dir(dir).into_iter().flatten().flatten() {
+        for f in std::fs::read_dir(proj.path()).into_iter().flatten().flatten() {
+            let p = f.path();
+            if p.extension().is_some_and(|e| e == "jsonl") && cwd_of(&p).as_deref() == Some(cwd) {
+                if let Some(id) = p.file_stem().and_then(|s| s.to_str()) {
+                    out.push((id.to_string(), p.clone()));
+                }
+            }
+        }
+    }
+    out
+}
+
+/// 删掉一个会话：记录文件，以及 claude 给它存的附属文件（同名目录里的 subagent / 工具输出、
+/// `file-history`、`session-env`）。项目目录里的其他东西（比如 `memory/`）不动。
+pub fn remove(path: &Path, id: &str) -> std::io::Result<()> {
+    if !valid_id(id) || path.file_stem().and_then(|s| s.to_str()) != Some(id) {
+        return Err(std::io::Error::other(format!("会话 ID 不对：{id}")));
+    }
+    std::fs::remove_file(path)?;
+    let mut extra = vec![path.with_extension("")];
+    // projects 的上一级就是 ~/.claude
+    if let Some(home) = path.parent().and_then(Path::parent).and_then(Path::parent) {
+        extra.push(home.join("file-history").join(id));
+        extra.push(home.join("session-env").join(id));
+    }
+    for d in extra {
+        if d.is_dir() {
+            if let Err(e) = std::fs::remove_dir_all(&d) {
+                tracing::warn!("删 {} 失败：{e}", d.display());
+            }
+        }
+    }
+    Ok(())
+}
+
+/// 记录文件多久没改了（拿不到就当很久）
+pub fn quiet_for(path: &Path) -> Duration {
+    std::fs::metadata(path).and_then(|m| m.modified()).ok().and_then(|m| m.elapsed().ok()).unwrap_or(Duration::MAX)
+}
+
+/// 会话 ID 只能是 UUID 那样的十六进制和 `-`（拿它拼路径，不能有 `/`、`..`）
+fn valid_id(id: &str) -> bool {
+    !id.is_empty() && id.chars().all(|c| c.is_ascii_hexdigit() || c == '-')
 }
 
 /// 一个会话里主线上的 user / assistant 消息，形状和 stream-json 输出一致。
@@ -247,6 +367,48 @@ mod tests {
     }
 
     #[test]
+    fn meta_has_the_last_context_usage_on_the_main_line() {
+        let dir = tempfile::tempdir().unwrap();
+        let reply = |side: bool, model: &str, n: u64| json!({"type":"assistant","isSidechain":side,"message":{"model":model,"content":[{"type":"text","text":"好"}],
+            "usage":{"input_tokens":1,"cache_creation_input_tokens":n,"cache_read_input_tokens":100}}});
+        let mut s = sample();
+        s.push(reply(false, "claude-opus-5-5", 1000));
+        s.push(reply(true, "claude-haiku-5-5", 5)); // subagent 的不算
+        s.push(reply(false, "<synthetic>", 0)); // claude 自己补的不算
+        write_session(dir.path(), "-w", "22222222-bbbb", &s);
+        let m = &list(dir.path(), Duration::from_secs(3600), 10)[0];
+        assert_eq!(m.ctx, Some(1101));
+        assert_eq!(m.model.as_deref(), Some("claude-opus-5-5"));
+        assert_eq!(last_usage(&load(&dir.path().join("-w/22222222-bbbb.jsonl"))), (Some(1101), Some("claude-opus-5-5".into())));
+        // 压缩以后还没回复过：不知道现在多长
+        s.push(json!({"type":"system","subtype":"compact_boundary"}));
+        write_session(dir.path(), "-w", "22222222-bbbb", &s);
+        assert_eq!(list(dir.path(), Duration::from_secs(3600), 10)[0].ctx, None);
+    }
+
+    #[test]
+    fn parses_timestamps() {
+        assert_eq!(ts_millis(&json!({"timestamp":"1970-01-01T00:00:00.000Z"})), Some(0));
+        assert_eq!(ts_millis(&json!({"timestamp":"2026-12-16T07:48:23.123Z"})), Some(1797407303123));
+        assert_eq!(ts_millis(&json!({"timestamp":"2024-02-29T12:00:00Z"})), Some(1709208000000));
+        assert_eq!(ts_millis(&json!({"timestamp":"2026-12-16 07:48"})), None);
+        assert_eq!(ts_millis(&json!({})), None);
+    }
+
+    #[test]
+    fn sorts_by_last_message_not_file_mtime() {
+        let dir = tempfile::tempdir().unwrap();
+        let msg = |at: &str| json!({"type":"user","cwd":"/w","isSidechain":false,"timestamp":at,"message":{"role":"user","content":"hi"}});
+        write_session(dir.path(), "-w", "aaaa", &[msg("2026-12-15T09:00:00.000Z")]);
+        std::thread::sleep(Duration::from_millis(20));
+        // 旧会话后写，文件更新，但末尾补的只是 cost-state
+        write_session(dir.path(), "-w", "bbbb", &[msg("2026-12-01T09:00:00.000Z"), json!({"type":"cost-state"})]);
+        let l = list(dir.path(), Duration::from_secs(3600), 10);
+        assert_eq!(l.iter().map(|m| m.id.as_str()).collect::<Vec<_>>(), ["aaaa", "bbbb"]);
+        assert_eq!(l[1].updated, ts_millis(&json!({"timestamp":"2026-12-01T09:00:00.000Z"})).unwrap());
+    }
+
+    #[test]
     fn title_falls_back_to_first_prompt() {
         let dir = tempfile::tempdir().unwrap();
         let mut s = sample();
@@ -265,6 +427,29 @@ mod tests {
         assert_eq!(find(dir.path(), "44444444").unwrap(), p);
         assert!(find(dir.path(), "../etc").is_none());
         assert_eq!(cwd_of(&p).as_deref(), Some("/workspace/blog"));
+    }
+
+    #[test]
+    fn remove_takes_the_session_and_its_extras_only() {
+        let home = tempfile::tempdir().unwrap();
+        let projects = home.path().join("projects");
+        let p = write_session(&projects, "-workspace-blog", "aaaa-1111", &sample());
+        let other = write_session(&projects, "-workspace-blog", "bbbb-2222", &sample());
+        write_session(&projects, "-workspace-x", "cccc-3333", &[json!({"type":"user","cwd":"/workspace/x"})]);
+        for d in [projects.join("-workspace-blog/aaaa-1111/subagents"), home.path().join("file-history/aaaa-1111"), projects.join("-workspace-blog/memory")] {
+            std::fs::create_dir_all(d).unwrap();
+        }
+        let mut ids: Vec<String> = sessions_in(&projects, "/workspace/blog").into_iter().map(|(id, _)| id).collect();
+        ids.sort();
+        assert_eq!(ids, ["aaaa-1111", "bbbb-2222"]);
+
+        remove(&p, "aaaa-1111").unwrap();
+        assert!(!p.exists());
+        assert!(!projects.join("-workspace-blog/aaaa-1111").exists());
+        assert!(!home.path().join("file-history/aaaa-1111").exists());
+        assert!(other.exists() && projects.join("-workspace-blog/memory").is_dir(), "别的会话和 memory 不动");
+        assert!(remove(&other, "..").is_err(), "ID 和文件名对不上不删");
+        assert!(other.exists());
     }
 
     #[test]

@@ -25,6 +25,16 @@ const CALL_TIMEOUT: Duration = Duration::from_secs(60);
 /// 进程退出时保留的 stderr 行数
 const STDERR_KEEP: usize = 30;
 
+/// 告诉 Claude 回答会在 Kite 里按 Markdown + KaTeX 显示，不是终端。
+/// 要点明两件事，不然压不住：Claude Code 自带的提示说输出在终端里；长会话里前面的回答已经用纯文本写公式，它会照着延续
+const DISPLAY_PROMPT: &str = "Display environment: this overrides any earlier statement that your output is shown in a \
+terminal, a CLI or a monospace font. Your replies are rendered in Kite, a phone and desktop web UI with full Markdown \
+(including tables) and KaTeX math. Write every mathematical expression in LaTeX, including single variables with \
+subscripts, Greek letters, fractions, norms and equations: inline as $...$, and standalone equations as $$...$$ on \
+their own lines. Never approximate math with Unicode or ASCII such as γ_U, x², ||x||, ‖y‖ or a/(k·N), even if earlier \
+replies in this conversation did; switch to LaTeX from now on. Keep code, shell variables and file contents in code \
+spans or code blocks, and write a literal dollar sign in prose as \\$.";
+
 pub struct SpawnOpts {
     pub program: PathBuf,
     pub cwd: PathBuf,
@@ -35,6 +45,14 @@ pub struct SpawnOpts {
     pub permission_mode: Option<String>,
     /// 思考强度：low / medium / high / xhigh / max
     pub effort: Option<String>,
+    /// 用哪个账号：`CLAUDE_CONFIG_DIR`（None = claude 自己的默认目录）
+    pub config_dir: Option<PathBuf>,
+    /// 另外加的环境变量（Kite 设置里的上下文选项）
+    pub env: Vec<(String, String)>,
+    /// 共享的成员：以他的 Linux 用户运行，环境变量从空的开始，带上主人给的 Claude 令牌（见 spaces.rs）
+    pub run_as: Option<(crate::spaces::RunAs, String)>,
+    /// 工作目录之外也允许读写的目录（`--add-dir`）：对话附件目录
+    pub add_dirs: Vec<PathBuf>,
 }
 
 impl SpawnOpts {
@@ -44,6 +62,7 @@ impl SpawnOpts {
             "--permission-prompt-tool", "stdio",
             // 允许之后切到“全部允许”，但不默认开启
             "--allow-dangerously-skip-permissions",
+            "--append-system-prompt", DISPLAY_PROMPT,
         ]
         .map(String::from)
         .to_vec();
@@ -57,6 +76,10 @@ impl SpawnOpts {
         }
         if let Some(e) = &self.effort {
             a.extend(["--effort".into(), e.clone()]);
+        }
+        // --add-dir 能跟好几个参数，用 = 连起来，免得把后面的参数也吃进去
+        for d in &self.add_dirs {
+            a.push(format!("--add-dir={}", d.display()));
         }
         a
     }
@@ -76,6 +99,8 @@ pub struct ClaudeProc {
     waiting: Waiters,
     next: AtomicU64,
     kill: Mutex<Option<oneshot::Sender<()>>>,
+    /// 进程退出后变成 true
+    done: tokio::sync::watch::Receiver<bool>,
 }
 
 fn running_as_root() -> bool {
@@ -94,11 +119,19 @@ impl ClaudeProc {
 
     pub fn spawn_with(opts: &SpawnOpts, extra: &[&str]) -> Result<(Arc<Self>, mpsc::Receiver<Incoming>)> {
         let mut cmd = Command::new(&opts.program);
-        // 容器里以 root 运行时，新版 claude 会拒绝 --allow-dangerously-skip-permissions；
-        // IS_SANDBOX=1 是官方给容器/沙箱环境的放行开关（looklook 也是这么做的）
-        if running_as_root() {
-            cmd.env("IS_SANDBOX", "1");
+        if let Some((r, token)) = &opts.run_as {
+            cmd.env_clear().envs(crate::spaces::friend_env(r, token)).uid(r.uid).gid(r.gid);
+        } else {
+            // 容器里以 root 运行时，新版 claude 会拒绝 --allow-dangerously-skip-permissions；
+            // IS_SANDBOX=1 是官方给容器/沙箱环境的放行开关（looklook 也是这么做的）
+            if running_as_root() {
+                cmd.env("IS_SANDBOX", "1");
+            }
+            if let Some(d) = &opts.config_dir {
+                cmd.env("CLAUDE_CONFIG_DIR", d);
+            }
         }
+        cmd.envs(opts.env.iter().map(|(k, v)| (k, v)));
         let mut child = cmd
             .args(opts.args())
             .args(extra)
@@ -115,11 +148,13 @@ impl ClaudeProc {
         let (tx, rx) = mpsc::channel(256);
         let (kill_tx, mut kill_rx) = oneshot::channel::<()>();
         let waiting: Waiters = Arc::default();
+        let (done_tx, done) = tokio::sync::watch::channel(false);
         let proc = Arc::new(Self {
             stdin: tokio::sync::Mutex::new(Some(stdin)),
             waiting: waiting.clone(),
             next: AtomicU64::new(1),
             kill: Mutex::new(Some(kill_tx)),
+            done,
         });
 
         let err_task = tokio::spawn(async move {
@@ -160,6 +195,7 @@ impl ClaudeProc {
             for (_, w) in lock(&waiting).drain() {
                 let _ = w.send(Err("claude 已退出".into()));
             }
+            let _ = done_tx.send(true);
             let _ = tx.send(Incoming::Exited { code, stderr }).await;
         });
         Ok((proc, rx))
@@ -222,6 +258,12 @@ impl ClaudeProc {
             let _ = k.send(());
         }
     }
+
+    /// 等进程真正退出（换账号时，旧进程停干净了才让新的接着写同一个会话记录）
+    pub async fn wait(&self) {
+        let mut d = self.done.clone();
+        let _ = d.wait_for(|x| *x).await;
+    }
 }
 
 /// 一行输出：控制请求的答复交给等它的人，其余原样往上交。解析不了的行丢掉。
@@ -257,14 +299,20 @@ mod tests {
             model: Some("haiku".into()),
             permission_mode: None,
             effort: Some("high".into()),
+            config_dir: None,
+            env: Vec::new(),
+            run_as: None,
+            add_dirs: vec!["/x/attach".into()],
         };
         let a = o.args();
+        assert!(a.contains(&"--add-dir=/x/attach".to_string()));
         assert!(a.windows(2).any(|w| w == ["--session-id", "abc"]));
         assert!(a.windows(2).any(|w| w == ["--permission-prompt-tool", "stdio"]));
         assert!(a.iter().any(|x| x == "--allow-dangerously-skip-permissions"));
         assert!(!a.iter().any(|x| x == "--dangerously-skip-permissions"), "只允许切换，不默认开启");
         assert!(a.windows(2).any(|w| w == ["--model", "haiku"]));
         assert!(a.windows(2).any(|w| w == ["--effort", "high"]));
+        assert!(a.windows(2).any(|w| w[0] == "--append-system-prompt" && w[1].contains("KaTeX")));
         o.resume = true;
         assert!(o.args().windows(2).any(|w| w == ["--resume", "abc"]));
     }

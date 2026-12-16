@@ -1,11 +1,11 @@
 [package]
-name = "kite-agent"
+name = "kitecode"
 version = "0.1.0"
 edition = "2021"
 description = "Kite：在电脑上托管 Claude Code 会话，供手机和浏览器远程使用"
 
 [[bin]]
-name = "kite-agent"
+name = "kitecode"
 path = "src/main.rs"
 
 [dependencies]
@@ -15,13 +15,21 @@ axum = { version = "0.8", features = ["ws"] }
 clap = { version = "4", features = ["derive", "env"] }
 futures-util = "0.3"
 rand = "0.9"
+reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls"] }
+rpassword = "7"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 tokio = { version = "1", features = ["full"] }
+tokio-tungstenite = { version = "0.29", features = ["rustls-tls-webpki-roots"] }
+tower = { version = "0.5", features = ["util"] }
 tower-http = { version = "0.6", features = ["fs"] }
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+url = "2"
 uuid = { version = "1", features = ["v4"] }
+zip = { version = "9.9.0", default-features = false, features = ["deflate"] }
+encoding_rs = "0.8.44"
+libc = "0.2.191"
 
 [dev-dependencies]
 tempfile = "3"

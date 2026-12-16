@@ -1,7 +1,7 @@
 // 模型和权限模式：两个小按钮，点开在按钮正上方弹出选项列表（不是弹窗）
-import { useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { configure, useStore, type Effort, type Mode, type Model, type Prefs } from '../lib/store';
-import { Icon } from './bits';
+import { configure, switchAccount, toast, useStore, type Effort, type Mode, type Model, type Prefs } from '../lib/store';
+import { accountLine } from './Accounts';
+import { Menu } from './Pick';
 
 export const MODES: { value: Mode; name: string; description: string; danger?: boolean }[] = [
   { value: 'manual', name: '每次询问', description: '改文件、运行命令之前都先问你' },
@@ -37,59 +37,13 @@ export function modelName(models: Model[], choice?: string | null, actual?: stri
   return r ? `${r[1][0].toUpperCase()}${r[1].slice(1)} ${r[2]}.${r[3]}` : '默认模型';
 }
 
-type Opt<T> = { value: T; name: string; description?: string; danger?: boolean };
-
-/** 按钮 + 贴着按钮弹出的选项列表。上方放得下就往上弹，否则往下；点外面或按 Esc 关掉 */
-function Menu<T extends string>({ label, title, className, options, value, onPick }: {
-  label: React.ReactNode; title: string; className: string; options: Opt<T>[]; value: T; onPick: (v: T) => void;
-}) {
-  const [open, setOpen] = useState(false);
-  const [down, setDown] = useState(false);
-  const [shift, setShift] = useState(0);
-  const wrap = useRef<HTMLSpanElement>(null);
-  const list = useRef<HTMLDivElement>(null);
-  useLayoutEffect(() => {
-    if (!open || !wrap.current || !list.current) return;
-    const r = wrap.current.getBoundingClientRect();
-    setDown(r.top < list.current.offsetHeight + 16);
-    // 右边放不下就往左挪，始终留 12px 边距
-    const over = r.left + list.current.offsetWidth - (window.innerWidth - 12);
-    setShift(over > 0 ? -Math.min(over, r.left - 12) : 0);
-    list.current.querySelector<HTMLButtonElement>('.on')?.focus();
-  }, [open]);
-  useEffect(() => {
-    if (!open) return;
-    const away = (e: PointerEvent) => { if (!wrap.current?.contains(e.target as Node)) setOpen(false); };
-    const key = (e: KeyboardEvent) => { if (e.key === 'Escape') { e.stopPropagation(); setOpen(false); } };
-    document.addEventListener('pointerdown', away);
-    document.addEventListener('keydown', key, true);
-    return () => { document.removeEventListener('pointerdown', away); document.removeEventListener('keydown', key, true); };
-  }, [open]);
-  return (
-    <span className="pick" ref={wrap}>
-      <button className={className} onClick={() => setOpen(o => !o)} aria-haspopup="listbox" aria-expanded={open} title={title}>{label}<Icon n="down" /></button>
-      {open && (
-        <div className={`pick-menu ${down ? 'down' : ''}`} role="listbox" aria-label={title} ref={list} style={{ left: shift }}>
-          <div className="pick-h">{title}</div>
-          {options.map(o => (
-            <button key={o.value} role="option" aria-selected={o.value === value} className={`${o.value === value ? 'on' : ''} ${o.danger ? 'danger' : ''}`}
-              onClick={() => { onPick(o.value); setOpen(false); }}>
-              <span className="pick-t"><b>{o.name}</b>{o.description && <small>{o.description}</small>}</span>
-              {o.value === value && <Icon n="check" />}
-            </button>
-          ))}
-        </div>
-      )}
-    </span>
-  );
-}
-
 /** 两个按钮。传了 sid 就直接改那个会话；没传（新会话）就通过 onChange 交给调用方 */
-export function SettingsChips({ sid, model, mode, effort, actual, onChange, plain }: {
-  sid?: string; model?: string | null; mode?: Mode; effort?: Effort | 'default' | null; actual?: string | null; onChange?: (o: Prefs) => void;
+export function SettingsChips({ sid, model, mode, effort, account, actual, onChange, plain }: {
+  sid?: string; model?: string | null; mode?: Mode; effort?: Effort | 'default' | null; account?: string | null; actual?: string | null; onChange?: (o: Prefs) => void;
   /** 放在桌面输入框底栏里：不要玻璃，只是文字按钮 */ plain?: boolean;
 }) {
   const models = useStore(s => s.models);
+  const accounts = useStore(s => s.accounts);
   const curMode = mode ?? 'manual';
   const set = (o: Prefs) => (sid ? configure(sid, o) : onChange?.(o));
   // 当前模型支持哪些强度（模型列表里没写的当作都支持）
@@ -105,11 +59,18 @@ export function SettingsChips({ sid, model, mode, effort, actual, onChange, plai
     .map(x => ({ ...x, name: x.value === 'default' ? `默认（${x.name.replace(/\s*\(.*\)/, '')}）` : x.name }));
   return (
     <div className={plain ? 'dchips' : 'chips-row'}>
-      <Menu title="模型" className={base} label={modelName(models, model, actual)} options={modelOpts} value={model || 'default'} onPick={v => set({ model: v })} />
+      <Menu shrink title="模型" className={base} label={modelName(models, model, actual)} options={modelOpts} value={model || 'default'} onPick={v => set({ model: v })} />
       {effortOpts.length > 1 && <Menu title="思考强度" className={`${base} ${curEffort !== 'default' ? 'tinted' : ''}`} label={effortName}
         options={effortOpts} value={curEffort} onPick={v => set({ effort: v })} />}
       <Menu title="权限模式" className={`${base} ${m?.danger ? 'danger' : curMode !== 'manual' ? 'tinted' : ''}`} label={m?.name ?? curMode}
         options={MODES} value={curMode} onPick={v => set({ mode: v })} />
+      {accounts.length > 1 && (() => {
+        // 已有的会话：换账号接着同一段对话；新会话：只是选用哪个
+        const cur = accounts.find(a => a.id === account) ? account! : 'default';
+        const pick = (v: string) => (sid ? switchAccount(sid, v).catch(e => toast((e as Error).message)) : onChange?.({ account: v }));
+        return <Menu shrink title={sid ? '换个 Claude 账号接着聊' : 'Claude 账号'} className={base} label={accounts.find(a => a.id === cur)?.name ?? '本机账号'}
+          options={accounts.map(a => ({ value: a.id, name: a.name, description: accountLine(a) }))} value={cur} onPick={pick} />;
+      })()}
     </div>
   );
 }

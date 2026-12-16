@@ -1,5 +1,23 @@
-# 服务器上的 /etc/caddy/Caddyfile。域名下来后把下面这行换成 kite.aixiaoli.fun，然后 sudo systemctl reload caddy
-129-146-126-68.sslip.io {
+# 服务器上的 /etc/caddy/Caddyfile。改完 sudo systemctl reload caddy
+# 域名 bykite.app（name.com，GitHub 学生包免费一年，到期约 2027-12）；A 记录直连 129.146.126.68
+bykite.app {
 	encode zstd gzip
-	reverse_proxy 127.0.0.1:18000
+	# 一键安装：curl -fsSL https://bykite.app/install.sh | sh（文件由 deploy/release-agent.sh 发布到 /var/www/kite-dl）
+	@dl path /install.sh /dl/*
+	handle @dl {
+		root * /var/www/kite-dl
+		header Cache-Control "no-cache"
+		file_server
+	}
+	handle {
+		reverse_proxy 127.0.0.1:18080
+	}
+}
+
+# 官网（静态页，源文件在 site/，用 deploy/deploy-site.sh 发布）。需要 name.com 上 home 的 A 记录指向同一 IP
+home.bykite.app {
+	encode zstd gzip
+	root * /var/www/kite-home
+	file_server
+	header Cache-Control "public, max-age=300"
 }

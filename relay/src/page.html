@@ -1,0 +1,239 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+<meta name="apple-mobile-web-app-capable" content="yes" />
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+<meta name="apple-mobile-web-app-title" content="Kite" />
+<meta name="theme-color" content="#F2F2F7" media="(prefers-color-scheme: light)" />
+<meta name="theme-color" content="#000000" media="(prefers-color-scheme: dark)" />
+<title>Kite</title>
+<style>
+:root {
+  --bg: #F2F2F7; --surface: #FFFFFF; --label: #1D1D1F; --label2: #6E6E73; --sep: rgba(60,60,67,.16);
+  --fill: rgba(120,120,128,.12); --accent: #0066CC; --accent-bg: #0066CC; --red: #D70015; --green: #34C759; --gray: #8E8E93;
+  --font: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI Variable Text", "Segoe UI", "PingFang SC", "Microsoft YaHei UI", sans-serif;
+  color-scheme: light dark;
+}
+@media (prefers-color-scheme: dark) {
+  :root { --bg: #000; --surface: #1C1C1E; --label: #F5F5F7; --label2: #98989F; --sep: rgba(84,84,88,.5); --fill: rgba(120,120,128,.24); --accent: #0A84FF; --red: #FF453A; --green: #30D158; }
+}
+* { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+html, body { margin: 0; background: var(--bg); color: var(--label); font: 17px/1.4 var(--font); -webkit-font-smoothing: antialiased; }
+main { max-width: 420px; margin: 0 auto; padding: calc(env(safe-area-inset-top) + 56px) 20px calc(env(safe-area-inset-bottom) + 32px); }
+.logo { width: 72px; height: 72px; border-radius: 17px; display: block; margin: 0 auto 18px; box-shadow: 0 6px 20px rgba(0,0,0,.12); }
+h1 { font-size: 28px; font-weight: 700; letter-spacing: -.02em; text-align: center; margin: 0 0 6px; }
+.sub { text-align: center; color: var(--label2); font-size: 15px; margin: 0 0 28px; }
+.group { background: var(--surface); border-radius: 12px; overflow: hidden; }
+.group + .group, .group + .btn, .note + .btn { margin-top: 16px; }
+label.field { display: flex; align-items: center; min-height: 48px; padding: 0 16px; position: relative; }
+label.field + label.field::before { content: ""; position: absolute; top: 0; left: 16px; right: 0; border-top: .5px solid var(--sep); }
+label.field span { width: 72px; flex: none; }
+input { flex: 1; min-width: 0; border: 0; outline: 0; background: none; color: inherit; font: inherit; padding: 12px 0; }
+input::placeholder { color: var(--gray); }
+.btn { display: block; width: 100%; border: 0; border-radius: 12px; min-height: 50px; font: 600 17px var(--font); color: #fff; background: var(--accent-bg); cursor: pointer; }
+.btn:disabled { opacity: .45; }
+.btn.plain { background: var(--surface); color: var(--accent); font-weight: 400; }
+.btn.danger { background: var(--surface); color: var(--red); font-weight: 400; }
+.err { color: var(--red); font-size: 15px; text-align: center; min-height: 22px; margin: 12px 0 0; }
+.note { color: var(--label2); font-size: 13px; padding: 8px 16px 0; }
+.note code { white-space: nowrap; }
+.note code, .cmd { font: 13px ui-monospace, "SF Mono", Menlo, monospace; }
+.cmd { display: block; background: var(--fill); border-radius: 8px; padding: 10px 12px; margin: 8px 0; color: var(--label); user-select: all; overflow-x: auto; white-space: nowrap; }
+.row { display: flex; align-items: center; gap: 12px; min-height: 60px; padding: 8px 16px; position: relative; width: 100%; border: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.row + .row::before { content: ""; position: absolute; top: 0; left: 16px; right: 0; border-top: .5px solid var(--sep); }
+.row .t { flex: 1; min-width: 0; }
+.row b { display: block; font-weight: 400; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.row small { display: block; color: var(--label2); font-size: 13px; }
+.dot { width: 9px; height: 9px; border-radius: 50%; background: var(--gray); flex: none; }
+.dot.on { background: var(--green); }
+.chev { color: var(--gray); font-size: 20px; }
+.x { border: 0; background: none; color: var(--red); font: 15px var(--font); padding: 8px 4px; cursor: pointer; }
+.sec { font-size: 13px; color: var(--label2); text-transform: uppercase; padding: 24px 16px 6px; }
+.spin { width: 22px; height: 22px; border: 2.5px solid var(--fill); border-top-color: var(--label2); border-radius: 50%; margin: 0 auto 20px; animation: r 0.9s linear infinite; }
+@keyframes r { to { transform: rotate(360deg); } }
+.foot { text-align: center; margin-top: 28px; font-size: 15px; }
+.foot a { color: var(--accent); text-decoration: none; }
+</style>
+</head>
+<body>
+<main id="app"></main>
+<script>
+const V = "__VIEW__";
+const LOGO = 'data:image/svg+xml,' + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#5E5CE6"/><stop offset="1" stop-color="#30B0C7"/></linearGradient></defs><rect width="512" height="512" fill="url(#g)"/><path d="M286 92 L388 214 L286 336 L184 214 Z" fill="#fff"/><path d="M286 92 L286 336 M184 214 L388 214" stroke="#5E5CE6" stroke-opacity=".35" stroke-width="10"/><path d="M286 336 C 250 380, 300 400, 250 430 S 170 440, 150 470" fill="none" stroke="#fff" stroke-width="12" stroke-linecap="round" stroke-opacity=".9"/></svg>');
+const app = document.getElementById('app');
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
+const head = (title, sub) => `<img class="logo" src="${LOGO}" alt=""><h1>${esc(title)}</h1>${sub ? `<p class="sub">${sub}</p>` : ''}`;
+
+async function api(path, body) {
+  const r = await fetch(path, body === undefined ? {} : { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
+  let j = {};
+  try { j = await r.json(); } catch {}
+  if (!r.ok) { const e = new Error(j.error || `出错了（${r.status}）`); e.status = r.status; throw e; }
+  return j;
+}
+
+function ago(t) {
+  if (!t) return '';
+  const s = Date.now() / 1000 - t;
+  if (s < 90) return '刚刚';
+  if (s < 3600) return `${Math.round(s / 60)} 分钟前`;
+  if (s < 86400) return `${Math.round(s / 3600)} 小时前`;
+  return `${Math.round(s / 86400)} 天前`;
+}
+
+/** 表单：提交时按钮转圈，出错显示在下面 */
+function form(html, onSubmit) {
+  app.insertAdjacentHTML('beforeend', `<form novalidate>${html}<p class="err" role="alert"></p></form>`);
+  const f = app.querySelector('form:last-of-type');
+  const btn = f.querySelector('button[type=submit]');
+  const errEl = f.querySelector('.err');
+  f.addEventListener('submit', async e => {
+    e.preventDefault();
+    errEl.textContent = '';
+    btn.disabled = true;
+    try { await onSubmit(Object.fromEntries(new FormData(f))); }
+    catch (x) { errEl.textContent = x.message; btn.disabled = false; }
+  });
+  f.querySelector('input')?.focus();
+}
+
+const next = () => { location.replace('/'); };
+
+function login() {
+  app.innerHTML = head('Kite', '登录后操控你的电脑');
+  form(`<div class="group">
+      <label class="field"><span>用户名</span><input name="name" autocomplete="username" autocapitalize="none" autocorrect="off" spellcheck="false" required></label>
+      <label class="field"><span>密码</span><input name="password" type="password" autocomplete="current-password" required></label>
+    </div>
+    <button class="btn" type="submit" style="margin-top:24px">登录</button>`,
+    async v => { await api('/api/login', v); next(); });
+  app.insertAdjacentHTML('beforeend', '<p class="note" style="text-align:center">没有账号或忘了密码：在服务器上运行 <code>sudo kite-relay invite</code> 或 <code>sudo kite-relay reset</code> 拿一次性链接</p>');
+}
+
+function setup() {
+  const reset = V.user;
+  const sub = reset ? `为 ${esc(reset)} 设一个新密码，设好后其他浏览器都要重新登录`
+    : V.by ? `${esc(V.by)} 邀请你使用 Kite。建好账号后，把用户名发给 ${esc(V.by)}，他把电脑共享给你就能用了`
+    : '设好以后，在电脑和浏览器上都用它登录';
+  app.innerHTML = head(reset ? '重设密码' : V.by ? '加入 Kite' : '创建账号', sub);
+  form(`<div class="group">
+      ${reset ? `<input type="text" name="name" value="${esc(reset)}" autocomplete="username" hidden>` : `<label class="field"><span>用户名</span><input name="name" autocomplete="username" autocapitalize="none" autocorrect="off" spellcheck="false" placeholder="英文字母、数字" required></label>`}
+      <label class="field"><span>密码</span><input name="password" type="password" autocomplete="new-password" placeholder="至少 12 个字符" required></label>
+      <label class="field"><span>再输一次</span><input name="again" type="password" autocomplete="new-password" required></label>
+    </div>
+    <p class="note">用密码管理器生成一个最好。</p>
+    <button class="btn" type="submit" style="margin-top:24px">${reset ? '设置新密码' : '创建并登录'}</button>`,
+    async v => {
+      if ([...v.password].length < 12) throw new Error('密码至少 12 个字符');
+      if (v.password !== v.again) throw new Error('两次输入的密码不一样');
+      await api('/api/setup', { t: new URLSearchParams(location.search).get('t') || '', name: v.name || '', password: v.password });
+      history.replaceState(null, '', '/');
+      location.replace(V.by ? `/computers?by=${encodeURIComponent(V.by)}` : '/computers');
+    });
+}
+
+function expired() {
+  app.innerHTML = head('链接已失效', '链接过期了，或者已经用过一次') +
+    `<div class="group" style="padding:12px 16px">朋友发给你的邀请链接：请他在 Kite 设置的“共享给朋友”里点“邀请朋友”重新生成一条。<br><br>
+      电脑的主人：在服务器上运行 <code class="cmd">sudo kite-relay invite</code>忘了密码就用 <code>sudo kite-relay reset 用户名</code></div>
+     <p class="foot"><a href="/login">去登录</a></p>`;
+}
+
+const LOGIN_CMD = 'kitecode login';
+
+async function computers() {
+  app.innerHTML = '<div class="spin" style="margin-top:40px"></div>';
+  let me;
+  try { me = await api('/api/me'); } catch (e) { if (e.status === 401) return location.replace('/login'); app.innerHTML = `<p class="err">${esc(e.message)}</p>`; return; }
+  const list = me.computers;
+  const by = new URLSearchParams(location.search).get('by');
+  if (!list.length) {
+    // 还没有电脑：多半是被朋友邀请来的，等他共享；也可能要用自己的电脑
+    app.innerHTML = head(by ? '等朋友共享电脑' : '还没有电脑', `已登录 ${esc(me.user)}`) +
+      (by ? '' : '<div class="sec">朋友邀请你来的</div>') +
+      `<div class="group" style="padding:16px;font-size:15px;line-height:1.5">把你的用户名发给${by ? ` ${esc(by)}` : '邀请你的人'}：
+        <code class="cmd" id="uname" style="font-size:20px;user-select:all">${esc(me.user)}</code>
+        <button class="btn plain" id="copy" style="margin:4px 0 0">复制用户名</button>
+        他在 Kite 的设置里把电脑共享给你以后，这一页会自动打开那台电脑。</div>
+      <div class="sec">要用自己的电脑</div>
+      <div class="group" style="padding:12px 16px;font-size:15px">在装了 Kite 的电脑终端里运行，输入同一个用户名和密码：<code class="cmd">${LOGIN_CMD}</code></div>
+      <button class="btn danger" id="out" style="margin-top:32px">退出登录</button>`;
+    document.getElementById('copy').onclick = async () => {
+      try { await navigator.clipboard.writeText(me.user); document.getElementById('copy').textContent = '已复制'; }
+      catch { alert('复制不了，长按上面的用户名手动复制'); }
+    };
+    document.getElementById('out').onclick = logout;
+    setTimeout(() => { if (document.visibilityState === 'visible') computers(); else document.addEventListener('visibilitychange', computers, { once: true }); }, 5000);
+    return;
+  }
+  app.innerHTML = head('选一台电脑', `已登录 ${esc(me.user)}`);
+  if (by && list.length === 1 && list[0].online) {
+    // 刚被共享：直接打开
+    await api('/api/select', { id: list[0].id }).catch(() => {});
+    return next();
+  }
+  if (list.length) {
+    app.insertAdjacentHTML('beforeend', `<div class="group">${list.map(c => `
+      <div class="row" data-id="${esc(c.id)}" role="button" tabindex="0">
+        <i class="dot ${c.online ? 'on' : ''}"></i>
+        <span class="t"><b>${esc(c.name)}</b><small>${c.role === 'member' ? `${esc(c.owner)} 共享的 · ` : ''}${c.online ? '在线' : `离线${c.last_seen ? ` · ${ago(c.last_seen)}` : ''}`}${c.id === me.current ? ' · 当前' : ''}</small></span>
+        ${c.role === 'member'
+          ? `<button class="x" data-leave="${esc(c.id)}" aria-label="退出 ${esc(c.name)} 的共享">退出</button>`
+          : `<button class="x" data-rm="${esc(c.id)}" aria-label="移除 ${esc(c.name)}">移除</button>`}
+        <span class="chev">›</span>
+      </div>`).join('')}</div>`);
+    app.querySelectorAll('.row').forEach(r => r.addEventListener('click', async e => {
+      const leave = e.target.closest('[data-leave]');
+      if (leave) {
+        e.stopPropagation();
+        if (!confirm('退出这台电脑的共享？之后要主人重新共享给你才能再用。你在上面的文件和对话不会被删。')) return;
+        await api('/api/member_remove', { id: leave.dataset.leave, name: me.user }).catch(x => alert(x.message));
+        return computers();
+      }
+      const rm = e.target.closest('[data-rm]');
+      if (rm) {
+        e.stopPropagation();
+        if (!confirm('移除这台电脑？它的设备令牌会作废，要在那台电脑上重新登录才能再用。')) return;
+        await api('/api/computer_remove', { id: rm.dataset.rm }).catch(x => alert(x.message));
+        return computers();
+      }
+      await api('/api/select', { id: r.dataset.id }).catch(x => alert(x.message));
+      next();
+    }));
+  }
+  app.insertAdjacentHTML('beforeend', `<div class="sec">${list.length ? '再加一台电脑' : '在电脑上登录'}</div>
+    <div class="group" style="padding:12px 16px;font-size:15px">在装了 Kite 的电脑终端里运行，输入同一个用户名和密码：<code class="cmd">${LOGIN_CMD}</code>登录后 kitecode 几秒内会自动连上，这一页会自己刷新。</div>
+    <button class="btn danger" id="out" style="margin-top:32px">退出登录</button>`);
+  document.getElementById('out').onclick = logout;
+  // 等电脑连上
+  if (!list.some(c => c.online)) setTimeout(() => { if (document.visibilityState === 'visible') computers(); }, 5000);
+}
+
+async function offline() {
+  app.innerHTML = head(V.computer ? `“${V.computer}”不在线` : '电脑不在线', '电脑睡着了、kitecode 没在运行，或者网络断了。连上以后这一页会自动打开') +
+    `<div class="spin"></div>
+     <button class="btn plain" id="pcs">换一台电脑</button>
+     <button class="btn danger" id="out" style="margin-top:12px">退出登录</button>`;
+  document.getElementById('pcs').onclick = () => location.assign('/computers');
+  document.getElementById('out').onclick = logout;
+  const poll = async () => {
+    try {
+      const me = await api('/api/me');
+      if (me.computers.some(c => c.id === me.current && c.online)) return location.reload();
+    } catch (e) { if (e.status === 401) return location.replace('/login'); }
+    setTimeout(poll, 4000);
+  };
+  setTimeout(poll, 3000);
+}
+
+async function logout() {
+  await api('/api/logout', {}).catch(() => {});
+  location.replace('/login');
+}
+
+({ login, setup, expired, computers, offline })[V.view]?.();
+</script>
+</body>
+</html>

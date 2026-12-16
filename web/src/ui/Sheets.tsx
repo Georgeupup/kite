@@ -1,8 +1,8 @@
-// 弹出面板：额度、上下文、新会话
+// 弹出面板：额度、上下文、新会话、删除确认
 import { useEffect, useState } from 'react';
-import { fetchContext, fetchDirs, refreshUsage, sendMessage, toast, useStore } from '../lib/store';
-import { ago, kTok, pct, project } from '../lib/format';
-import { QuotaMeters } from './Home';
+import { deleteProject, deleteSession, fetchContext, fetchDirs, sendMessage, toast, useStore } from '../lib/store';
+import { kTok, pct, project } from '../lib/format';
+import { AccountsUsage } from './Accounts';
 import { Composer } from './Chat';
 import { Icon, Sheet } from './bits';
 import { SettingsChips } from './Settings';
@@ -10,14 +10,9 @@ import { NewFolder } from './NewFolder';
 import type { Prefs } from '../lib/store';
 
 export function QuotaSheet({ onClose }: { onClose: () => void }) {
-  const usage = useStore(s => s.usage);
-  const err = useStore(s => s.usageErr);
-  useEffect(() => { refreshUsage(); }, []);
   return (
-    <Sheet title="用量额度" sub={usage ? `Claude 订阅 · 更新于 ${ago(usage.at)}` : 'Claude 订阅'} onClose={onClose}>
-      {usage ? <QuotaMeters limits={usage.limits} /> : <div className="muted">{err ?? '正在读取…'}</div>}
-      <button className="btn sec" onClick={() => refreshUsage(true)}>刷新</button>
-      <div className="note">数据来自 Claude Code 的 /usage。额度按你登录 Claude Code 的账号计算，所有会话共用。</div>
+    <Sheet title="用量额度" sub="Claude 订阅 · 数据来自 Claude Code 的 /usage" onClose={onClose}>
+      <AccountsUsage wrap="none" />
     </Sheet>
   );
 }
@@ -94,10 +89,43 @@ export function NewSheet({ cwd, onClose, onCreated }: { cwd?: string; onClose: (
         {dirs.length === 0 && <div className="inset muted">{root} 下面还没有文件夹</div>}
       </div>
       {dir && <div className="ask">
-        <SettingsChips model={opts.model} mode={opts.mode} effort={opts.effort} onChange={o => setOpts(x => ({ ...x, ...o }))} />
+        <SettingsChips model={opts.model} mode={opts.mode} effort={opts.effort} account={opts.account} onChange={o => setOpts(x => ({ ...x, ...o }))} />
         <Composer sid={null} cwd={dir} opts={opts} autoFocus onSent={id => { onClose(); onCreated(id); }} />
       </div>}
     </Sheet>
   );
 }
 
+
+export type DelTarget = { kind: 'session'; sid: string } | { kind: 'project'; cwd: string };
+
+/** 删除前确认：删的是电脑上的对话记录，不能恢复，所以一定要再问一次 */
+export function DeleteSheet({ target, onClose }: { target: DelTarget; onClose: () => void }) {
+  const title = useStore(st => (target.kind === 'session' ? st.sessions[target.sid]?.title : undefined));
+  const count = useStore(st => (target.kind === 'project' ? Object.values(st.sessions).filter(x => x.cwd === target.cwd).length : 0));
+  const [busy, setBusy] = useState(false);
+  const one = target.kind === 'session';
+  const go = async () => {
+    setBusy(true);
+    try {
+      const n = one ? await deleteSession(target.sid) : await deleteProject(target.cwd);
+      toast(one ? '会话已删除' : `已删除 ${n} 个会话`);
+      onClose();
+    } catch (e) {
+      toast((e as Error).message);
+      setBusy(false);
+    }
+  };
+  return (
+    <Sheet title={one ? '删除这个会话？' : `删除“${project(target.cwd)}”的全部会话？`}
+      sub={one ? title || '未命名会话' : target.cwd} onClose={onClose}>
+      <p className="del-why">{one
+        ? '对话记录会从电脑上删掉，删了就找不回来了。'
+        : `列表里的 ${count} 个会话，连同更早的记录，都会从电脑上删掉，删了就找不回来了。项目文件夹和里面的文件不受影响。`}</p>
+      <div className="two">
+        <button className="btn sec" onClick={onClose} autoFocus>取消</button>
+        <button className="btn danger" onClick={go} disabled={busy}>{busy ? '正在删除…' : '删除'}</button>
+      </div>
+    </Sheet>
+  );
+}

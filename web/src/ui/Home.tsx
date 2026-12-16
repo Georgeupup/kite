@@ -1,13 +1,18 @@
 // 首页三页：待处理（直接批准、回答）/ 会话 / 用量，底部是悬浮的玻璃胶囊标签栏
 import { useMemo, useState } from 'react';
-import { useStore, type Limit, type Summary } from '../lib/store';
+import { pickAndUpload } from '../lib/projectUploads';
+import { currentAccount, useStore, type Limit, type Summary } from '../lib/store';
 import { ago, kTok, level, levelText, pct, project, until } from '../lib/format';
 import { AskBody } from './Ask';
 import { LimitBanner } from './Limit';
-import { Edges, Icon, Mono, Ring } from './bits';
+import { AccountsUsage } from './Accounts';
+import { SettingsPage } from './Prefs';
+import { Edges, Elapsed, Icon, Mono, Ring } from './bits';
+import { Swipe } from './Swipe';
+import type { DelTarget } from './Sheets';
 
-export type Tab = 'inbox' | 'all' | 'use';
-type Go = { open: (sid: string) => void; quota: () => void; context: (sid: string) => void; create: (cwd?: string) => void };
+export type Tab = 'inbox' | 'all' | 'use' | 'set';
+type Go = { open: (sid: string) => void; quota: () => void; context: (sid: string) => void; create: (cwd?: string) => void; remove: (t: DelTarget) => void };
 
 export function limitLabel(l: Limit): string {
   if (l.kind === 'session') return '当前 5 小时';
@@ -51,7 +56,8 @@ function Row({ s, go, showDir }: { s: Summary; go: Go; showDir?: boolean }) {
 }
 
 function Inbox({ list, go }: { list: Summary[]; go: Go }) {
-  const usage = useStore(s => s.usage);
+  const usage = useStore(s => s.usage[currentAccount(s)]);
+  const acct = useStore(s => (s.accounts.length > 1 ? s.accounts.find(a => a.id === currentAccount(s))?.name : undefined));
   const waiting = list.filter(s => s.state === 'waiting');
   const running = list.filter(s => s.state === 'running');
   const recent = list.filter(s => s.state === 'idle' && Date.now() - s.updated < 2 * 86400e3).slice(0, 8);
@@ -64,7 +70,7 @@ function Inbox({ list, go }: { list: Summary[]; go: Go }) {
       {session && (
         <button className="quota-row" onClick={go.quota}>
           <Ring p={session.percent} size={34} stroke={4} label />
-          <div><b>5 小时额度已用 {session.percent}%</b><span>{until(session.resets_at)}{weekly ? ` · 本周 ${weekly.percent}%` : ''}</span></div>
+          <div><b>{acct ? `${acct} · ` : ''}5 小时额度已用 {session.percent}%</b><span>{until(session.resets_at)}{weekly ? ` · 本周 ${weekly.percent}%` : ''}</span></div>
           <Icon n="chev" />
         </button>
       )}
@@ -85,6 +91,7 @@ function Inbox({ list, go }: { list: Summary[]; go: Go }) {
           <div className="card" key={s.id}>
             <div className="card-h"><Mono cwd={s.cwd} size={30} /><b>{s.title || project(s.cwd)}</b></div>
             <LimitBanner s={s} className="flat" />
+            <button className="card-open" onClick={() => go.open(s.id)}>查看完整对话 <Icon n="chev" /></button>
           </div>
         ))}</div>
       </>}
@@ -92,7 +99,7 @@ function Inbox({ list, go }: { list: Summary[]; go: Go }) {
         <div className="sec-h"><span>正在干活</span><span className="num">{running.length}</span></div>
         <div className="group">{running.map(s => (
           <button className="row run-row" key={s.id} onClick={() => go.open(s.id)}>
-            <div className="run-l1"><Mono cwd={s.cwd} size={26} /><b>{s.title || project(s.cwd)}</b><span>{ago(s.updated)}</span></div>
+            <div className="run-l1"><Mono cwd={s.cwd} size={26} /><b>{s.title || project(s.cwd)}</b><span>{s.turn_at ? <Elapsed from={s.turn_at} /> : ago(s.updated)}</span></div>
             <div className="run-now"><span className="spin" /><span>{s.preview || '正在干活…'}</span></div>
           </button>
         ))}</div>
@@ -144,15 +151,18 @@ function All({ list, go }: { list: Summary[]; go: Go }) {
         const st = groupState(items);
         return (
           <div key={cwd}>
-            <div className="proj">
-              <button className="proj-btn" onClick={() => toggle(cwd, o)} aria-expanded={o} title={cwd}>
-                <span className={`chev ${o ? 'open' : ''}`}><Icon n="chev" /></span>
-                <span className="folder"><Icon n="folder" /></span>
-                <b>{project(cwd)}</b>
-              </button>
-              <span className="proj-meta">{st && <span className={`dot ${st}`} />}<span className="num">{items.length}</span></span>
-              <button className="proj-add" onClick={() => go.create(cwd)} aria-label={`在 ${project(cwd)} 新开会话`}><Icon n="plus" /></button>
-            </div>
+            <Swipe label={`删除 ${project(cwd)} 的全部会话`} onAction={() => go.remove({ kind: 'project', cwd })}>
+              <div className="proj">
+                <button className="proj-btn" onClick={() => toggle(cwd, o)} aria-expanded={o} title={cwd}>
+                  <span className={`chev ${o ? 'open' : ''}`}><Icon n="chev" /></span>
+                  <span className="folder"><Icon n="folder" /></span>
+                  <b>{project(cwd)}</b>
+                </button>
+                <span className="proj-meta">{st && <span className={`dot ${st}`} />}<span className="num">{items.length}</span></span>
+                <button className="proj-up" onClick={() => pickAndUpload(cwd)} aria-label={`上传文件到 ${project(cwd)}`}><Icon n="upload" /></button>
+                <button className="proj-add" onClick={() => go.create(cwd)} aria-label={`在 ${project(cwd)} 新开会话`}><Icon n="plus" /></button>
+              </div>
+            </Swipe>
             {o && items.map(s => (
               <SessRow key={s.id} s={s} go={go} />
             ))}
@@ -165,29 +175,28 @@ function All({ list, go }: { list: Summary[]; go: Go }) {
 
 function SessRow({ s, go }: { s: Summary; go: Go }) {
   const sel = useSel(s.id);
+  // 正在干活、等你处理的会话不能删，左滑也不出按钮
   return (
-              <button className={`sess-row ${sel ? 'sel' : ''}`} onClick={() => go.open(s.id)}>
-                <div className="row-l1"><b>{s.title || '未命名会话'}</b><span className="row-time">{ago(s.updated)}</span></div>
-                <div className={`row-l2 ${s.state === 'waiting' ? 'waiting' : ''}`}>
-                  {s.state === 'running' ? <span className="spin" /> : s.state === 'waiting' ? <span className="dot waiting" /> : null}
-                  <span>{s.preview || '—'}</span>
-                </div>
-              </button>
+    <Swipe label={`删除会话 ${s.title || '未命名会话'}`} disabled={s.state !== 'idle'} onAction={() => go.remove({ kind: 'session', sid: s.id })}>
+      <button className={`sess-row ${sel ? 'sel' : ''}`} onClick={() => go.open(s.id)}>
+        <div className="row-l1"><b>{s.title || '未命名会话'}</b><span className="row-time">{ago(s.updated)}</span></div>
+        <div className={`row-l2 ${s.state === 'waiting' ? 'waiting' : ''}`}>
+          {s.state === 'running' ? <span className="spin" /> : s.state === 'waiting' ? <span className="dot waiting" /> : null}
+          <span>{s.preview || '—'}</span>
+        </div>
+      </button>
+    </Swipe>
   );
 }
 
 function Use({ list, go }: { list: Summary[]; go: Go }) {
-  const usage = useStore(s => s.usage);
-  const err = useStore(s => s.usageErr);
   const withCtx = list.filter(s => s.ctx?.used && s.ctx?.window);
   return (
     <div className="home"><div className="aura" />
       <div className="h-title">用量</div>
       <Status />
-      <div className="sec-h"><span>订阅额度</span><span>{usage ? `更新于 ${ago(usage.at)}` : ''}</span></div>
-      <div className="group"><div className="inset">
-        {usage ? <QuotaMeters limits={usage.limits} /> : <div className="muted">{err ?? '正在读取…'}</div>}
-      </div></div>
+      <div className="sec-h"><span>订阅额度</span></div>
+      <AccountsUsage wrap="group" />
       <div className="sec-h"><span>各会话上下文</span><span>点开看明细</span></div>
       {withCtx.length ? <div className="group">{withCtx.map(s => {
         const p = pct(s.ctx.used, s.ctx.window);
@@ -206,7 +215,7 @@ export function Home({ tab, setTab, go }: { tab: Tab; setTab: (t: Tab) => void; 
   const sessions = useStore(s => s.sessions);
   const list = useMemo(() => Object.values(sessions).sort((a, b) => b.updated - a.updated), [sessions]);
   const waiting = list.filter(s => s.state === 'waiting').length;
-  const T = ({ k, n, label, badge }: { k: Tab; n: 'tray' | 'bubble' | 'gauge'; label: string; badge?: number }) => (
+  const T = ({ k, n, label, badge }: { k: Tab; n: 'tray' | 'bubble' | 'gauge' | 'gear'; label: string; badge?: number }) => (
     <button className={`tab ${tab === k ? 'on' : ''}`} onClick={() => setTab(k)} aria-current={tab === k}>
       <Icon n={n} />{label}{badge ? <span className="badge">{badge}</span> : null}
     </button>
@@ -217,12 +226,13 @@ export function Home({ tab, setTab, go }: { tab: Tab; setTab: (t: Tab) => void; 
         {tab === 'inbox' && <Inbox list={list} go={go} />}
         {tab === 'all' && <All list={list} go={go} />}
         {tab === 'use' && <Use list={list} go={go} />}
+        {tab === 'set' && <SettingsPage />}
       </div>
       <Edges />
       <div className="float-top"><span />
         <button className="gbtn glass" onClick={() => go.create()} aria-label="新会话"><Icon n="compose" /></button></div>
       <div className="float-bottom">
-        <div className="tabbar glass"><T k="inbox" n="tray" label="待处理" badge={waiting} /><T k="all" n="bubble" label="会话" /><T k="use" n="gauge" label="用量" /></div>
+        <div className="tabbar glass"><T k="inbox" n="tray" label="待处理" badge={waiting} /><T k="all" n="bubble" label="会话" /><T k="use" n="gauge" label="用量" /><T k="set" n="gear" label="设置" /></div>
       </div>
     </div>
   );

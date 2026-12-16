@@ -1,9 +1,8 @@
 // 等你答复的请求：运行命令、改文件、提问、计划审批……
 import { useState } from 'react';
 import { answer, type Pending } from '../lib/store';
-import { md } from '../lib/format';
 import { toolTitle } from '../lib/transcript';
-import { Icon } from './bits';
+import { Icon, Md } from './bits';
 
 function Buttons({ sid, p }: { sid: string; p: Pending }) {
   return (
@@ -61,7 +60,7 @@ function Plan({ sid, p }: { sid: string; p: Pending }) {
   return (
     <>
       <div className="card-k"><Icon n="list" /> 计划写好了，等你批准</div>
-      <div className="plan m-ai" dangerouslySetInnerHTML={{ __html: md(String(p.input?.plan ?? '')) }} />
+      <Md className="plan m-ai" text={String(p.input?.plan ?? '')} />
       <textarea className="fb" rows={2} placeholder="要改什么（选填）" value={fb} onChange={e => setFb(e.target.value)} />
       <div className="two">
         <button className="btn sec" onClick={() => answer(sid, p.request_id, false, { message: fb || '计划需要修改' })}>继续修改</button>

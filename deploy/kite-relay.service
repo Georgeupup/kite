@@ -1,0 +1,33 @@
+# 服务器上的 /etc/systemd/system/kite-relay.service
+# 程序：/usr/local/bin/kite-relay（本机交叉编译：deploy/build-relay.sh）
+[Unit]
+Description=Kite relay（账号登录 + 把浏览器转给电脑）
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+ExecStart=/usr/local/bin/kite-relay serve
+Environment=KITE_RELAY_LISTEN=127.0.0.1:18080
+Environment=KITE_RELAY_URL=https://bykite.app
+User=kite-relay
+Group=kite-relay
+StateDirectory=kite-relay
+StateDirectoryMode=0700
+RuntimeDirectory=kite-relay
+RuntimeDirectoryMode=0700
+Restart=always
+RestartSec=3
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+PrivateDevices=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+LockPersonality=true
+MemoryDenyWriteExecute=true
+
+[Install]
+WantedBy=multi-user.target

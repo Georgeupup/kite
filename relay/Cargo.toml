@@ -1,0 +1,26 @@
+[package]
+name = "kite-relay"
+version = "0.1.0"
+edition = "2021"
+description = "Kite 中转：服务器上的账号登录，把浏览器转给登录了同一账号的电脑"
+
+[[bin]]
+name = "kite-relay"
+path = "src/main.rs"
+
+[dependencies]
+anyhow = "1"
+argon2 = "0.5"
+axum = { version = "0.8", features = ["ws"] }
+clap = { version = "4", features = ["derive", "env"] }
+futures-util = "0.3"
+rand = "0.9"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+sha2 = "0.10"
+tokio = { version = "1", features = ["full"] }
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+
+[dev-dependencies]
+tempfile = "3"

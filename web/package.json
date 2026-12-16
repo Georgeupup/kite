@@ -9,6 +9,8 @@
     "test": "vitest run --pool=vmThreads"
   },
   "dependencies": {
+    "highlight.js": "11.13.0",
+    "katex": "0.19.1",
     "react": "19.2.0",
     "react-dom": "19.2.0"
   },
