@@ -2,6 +2,7 @@
 name = "kitecode"
 version = "0.1.0"
 edition = "2021"
+license = "MIT"
 description = "Kite：在电脑上托管 Claude Code 会话，供手机和浏览器远程使用"
 
 [[bin]]

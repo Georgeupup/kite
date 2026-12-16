@@ -14,6 +14,7 @@
   <img alt="React" src="https://img.shields.io/badge/web-React%20PWA-149ECA?logo=react&logoColor=white">
   <img alt="Platform" src="https://img.shields.io/badge/Linux-x86__64%20%7C%20arm64-333?logo=linux&logoColor=white">
   <img alt="Claude Code" src="https://img.shields.io/badge/for-Claude%20Code-D97757">
+  <a href="LICENSE"><img alt="License: MIT" src="https://img.shields.io/badge/license-MIT-34C759"></a>
 </p>
 
 <p align="center">
@@ -147,4 +148,4 @@ cd web && npm test    # 网页
 
 ---
 
-<p align="center"><sub>Kite 是个人项目，与 Anthropic 无关。Claude 和 Claude Code 是 Anthropic 的商标。</sub></p>
+<p align="center"><sub><a href="LICENSE">MIT License</a> · Kite 是个人项目，与 Anthropic 无关。Claude 和 Claude Code 是 Anthropic 的商标。</sub></p>
